@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Custom Character Bongo PS5 - OBS Overlay</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: 'Prompt', sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    /* แผงควบคุมซ่อนอัตโนมัติ มุมขวาบน (แสดงเมื่อเอาเมาส์ชี้ หรือกด ESC) */
+    #ui-trigger {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 280px;
+      height: 75px;
+      z-index: 100;
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-start;
+      padding: 12px;
+    }
+    #hud-bar {
+      opacity: 0;
+      transform: translateY(-8px);
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      pointer-events: none;
+      display: flex;
+      gap: 6px;
+      background: rgba(18, 16, 22, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 8px 12px;
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      align-items: center;
+    }
+    #ui-trigger:hover #hud-bar,
+    body.show-ui #hud-bar {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #EF4444;
+      box-shadow: 0 0 8px #EF4444;
+    }
+    .status-dot.connected { background: #10B981; box-shadow: 0 0 10px #10B981; }
+    .status-dot.remote { background: #38BDF8; box-shadow: 0 0 10px #38BDF8; }
+    .btn {
+      background: linear-gradient(135deg, #F43F5E, #E11D48);
+      color: #fff;
+      border: none;
+      padding: 6px 11px;
+      border-radius: 9px;
+      font-family: 'Prompt', sans-serif;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.15s, filter 0.15s;
+    }
+    .btn:hover { filter: brightness(1.12); transform: scale(1.03); }
+    .btn.secondary { background: rgba(255, 255, 255, 0.14); }
+    .btn.active { background: linear-gradient(135deg, #10B981, #059669); }
+
+    #settings-modal {
+      position: fixed;
+      top: 64px;
+      right: 14px;
+      width: 350px;
+      background: rgba(20, 18, 26, 0.96);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 16px;
+      padding: 16px;
+      color: #F8FAFC;
+      z-index: 101;
+      display: none;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      font-size: 13px;
+    }
+    #settings-modal.open { display: block; }
+    .modal-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #FDA4AF;
+    }
+    .field { margin-bottom: 11px; }
+    .field label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #CBD5E1;
+      margin-bottom: 4px;
+    }
+    .field input[type="text"], .field select {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(0,0,0,0.45);
+      color: #fff;
+      font-family: 'Prompt', sans-serif;
+      font-size: 12px;
+    }
+    .hint { font-size: 11px; color: #94A3B8; line-height: 1.45; margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+  <div id="ui-trigger">
+    <div id="hud-bar">
+      <div class="status-dot" id="pad-dot"></div>
+      <button class="btn secondary" id="btn-demo">🔄 Demo กดจอย</button>
+      <label class="btn secondary" style="cursor:pointer;">
+        🖼️ เลือกรูป
+        <input type="file" id="file-picker" accept="image/*" style="display:none;" />
+      </label>
+      <button class="btn" id="btn-settings">⚙️ ตั้งค่า</button>
+    </div>
+  </div>
+
+  <div id="settings-modal">
+    <div class="modal-title">
+      <span>🎮 ตั้งค่า Avatar Bongo PS5</span>
+      <span style="cursor:pointer" id="btn-close-modal">✕</span>
+    </div>
+
+    <div class="field">
+      <label><span>สถานะจอย PS5 DualSense</span></label>
+      <div id="pad-status-text" style="font-size:12px; color:#FBBF24; font-weight:600;">
+        กดปุ่มใดก็ได้บนจอย PS5 1 ครั้งเพื่อเชื่อมต่อ
+      </div>
+    </div>
+
+    <div class="field">
+      <label><span>โหมดลิงก์ข้ามเครื่อง (Dual-PC)</span></label>
+      <select id="role-select">
+        <option value="standalone">เครื่องเดียว (Standalone)</option>
+        <option value="sender">เครื่องเล่นเกม - ส่งค่าจอย (Sender PC 1)</option>
+        <option value="receiver">เครื่องสตรีม - รับภาพเข้า OBS (Receiver PC 2)</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label><span>รหัสห้อง (Room ID)</span></label>
+      <div style="display:flex; gap:6px;">
+        <input type="text" id="room-id" value="nosu123" />
+        <button class="btn" id="btn-apply-peer">เชื่อมลิงก์</button>
+      </div>
+      <div class="hint">
+        วางไฟล์รูปภาพชื่อ <b>character.png</b> คู่กับไฟล์นี้ใน GitHub Pages ระบบจะโหลดภาพและตัดพื้นหลังดำให้อัตโนมัติครับ
+      </div>
+    </div>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+    function resize() {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    const params = new URLSearchParams(window.location.search);
+    const INK = '#1D1412';
+
+    // ==================== STATE ====================
+    const state = {
+      role: params.get('role') || 'standalone',
+      roomId: params.get('id') || 'nosu123',
+      liteMode: params.get('lite') === '1',
+      demoMode: params.get('demo') === '1',
+      gamepadConnected: false,
+      remoteConnected: false,
+
+      lx: 0, ly: 0,
+      rx: 0, ry: 0,
+      l2: 0, r2: 0,
+      btns: new Array(18).fill(false),
+
+      // พิกัดนิ้วโป้งซ้าย-ขวาบนจอย PS5 ที่หันเข้าหาตัวละคร
+      thumbL: { x: -34, y: -4, press: 0 },
+      thumbR: { x: 34, y: -4, press: 0 },
+
+      // แอนิเมชันตอนอยู่นิ่ง (Idle Life-like)
+      blinkTimer: 2.8,
+      blinkProgress: 0,
+      doubleBlink: false,
+      lookX: 0,
+      lookY: 0,
+      idleLookX: 0,
+      idleLookY: 0,
+      idleLookTimer: 2.4,
+      musicNotes: []
+    };
+
+    document.getElementById('role-select').value = state.role;
+    document.getElementById('room-id').value = state.roomId;
+
+    // ==================== LOAD & CHROMA-KEY BLACK BACKGROUND ====================
+    // ตัดพื้นหลังสีดำสนิท (#000000) รอบตัวละครออกเป็นโปร่งใส 100% อัตโนมัติ
+    const charCanvas = document.createElement('canvas');
+    const charCtx = charCanvas.getContext('2d');
+    let charReady = false;
+
+    function processCharacterImage(img) {
+      charCanvas.width = img.naturalWidth || img.width;
+      charCanvas.height = img.naturalHeight || img.height;
+      charCtx.drawImage(img, 0, 0);
+
+      const imgData = charCtx.getImageData(0, 0, charCanvas.width, charCanvas.height);
+      const data = imgData.data;
+      const w = charCanvas.width;
+      const h = charCanvas.height;
+
+      // Flood-fill ลบเฉพาะพื้นหลังสีดำที่เชื่อมต่อกับขอบภาพ (ป้องกันไม่ให้ไปลบเส้นผมหรือกางเกงสีดำด้านในตัว)
+      const visited = new Uint8Array(w * h);
+      const stack = [];
+
+      const isBlackBg = (idx) => {
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+        return r < 18 && g < 18 && b < 18;
+      };
+
+      // เริ่มต้นจากขอบภาพทั้ง 4 ด้าน
+      for (let x = 0; x < w; x++) {
+        stack.push(x, (h - 1) * w + x);
+      }
+      for (let y = 0; y < h; y++) {
+        stack.push(y * w, y * w + (w - 1));
+      }
+
+      while (stack.length > 0) {
+        const pos = stack.pop();
+        if (visited[pos]) continue;
+        visited[pos] = 1;
+
+        const pIdx = pos * 4;
+        if (isBlackBg(pIdx)) {
+          data[pIdx + 3] = 0; // โปร่งใส
+          const px = pos % w;
+          const py = (pos - px) / w;
+          if (px > 0) stack.push(pos - 1);
+          if (px < w - 1) stack.push(pos + 1);
+          if (py > 0) stack.push(pos - w);
+          if (py < h - 1) stack.push(pos + w);
+        }
+      }
+
+      // เก็บขอบ Feather นุ่มๆ รอบตัวละคร
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const pos = y * w + x;
+          const pIdx = pos * 4;
+          if (data[pIdx + 3] > 0 && isBlackBg(pIdx)) {
+            if (visited[pos - 1] || visited[pos + 1] || visited[pos - w] || visited[pos + w]) {
+              data[pIdx + 3] = 90;
+            }
+          }
+        }
+      }
+
+      charCtx.putImageData(imgData, 0, 0);
+      charReady = true;
+    }
+
+    const baseImg = new Image();
+    baseImg.crossOrigin = 'anonymous';
+    baseImg.onload = () => processCharacterImage(baseImg);
+    baseImg.src = params.get('img') || 'character.png';
+
+    // รองรับการเลือกรูปภาพจากเครื่องเพื่อทดสอบทันที
+    document.getElementById('file-picker').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => processCharacterImage(img);
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // ==================== PEERJS DUAL-PC CONNECTION ====================
+    let peer = null;
+    let activeConn = null;
+    let reconnectTimer = null;
+
+    function setStatus(text, type) {
+      const el = document.getElementById('pad-status-text');
+      const dot = document.getElementById('pad-dot');
+      if (el) el.textContent = text;
+      dot.className = 'status-dot';
+      if (type === 'ok') dot.classList.add('connected');
+      if (type === 'remote') dot.classList.add('remote');
+    }
+
+    function initPeer() {
+      if (peer) { peer.destroy(); peer = null; }
+      if (reconnectTimer) { clearInterval(reconnectTimer); reconnectTimer = null; }
+      if (state.role === 'standalone' || !window.Peer) return;
+
+      const cleanId = state.roomId.replace(/[^a-zA-Z0-9_-]/g, '') || 'nosu123';
+      const rxId = `avatar_ps5_obs_${cleanId}_rx`;
+
+      if (state.role === 'receiver') {
+        peer = new Peer(rxId);
+        peer.on('open', () => setStatus(`รอรับสัญญาณจอยข้ามเครื่อง (Room: ${cleanId})...`, 'remote'));
+        peer.on('connection', (conn) => {
+          activeConn = conn;
+          state.remoteConnected = true;
+          setStatus(`🟢 เชื่อมต่อจอยข้ามเครื่องสำเร็จ! (${cleanId})`, 'remote');
+          conn.on('data', (d) => {
+            if (d && d.t === 'pad') {
+              state.lx = d.lx; state.ly = d.ly;
+              state.rx = d.rx; state.ry = d.ry;
+              state.l2 = d.l2; state.r2 = d.r2;
+              for (let i = 0; i < 18; i++) state.btns[i] = Boolean(d.b & (1 << i));
+            }
+          });
+          conn.on('close', () => { state.remoteConnected = false; });
+        });
+      } else if (state.role === 'sender') {
+        peer = new Peer();
+        peer.on('open', () => {
+          setStatus(`โหมดส่งค่าจอย (Sender) -> ${cleanId}`, 'ok');
+          const connectLoop = () => {
+            if (activeConn && activeConn.open) return;
+            const conn = peer.connect(rxId, { reliable: false });
+            conn.on('open', () => {
+              activeConn = conn;
+              state.remoteConnected = true;
+              setStatus(`🟢 กำลังส่งสัญญาณจอย PS5 (${cleanId})`, 'ok');
+            });
+            conn.on('close', () => { activeConn = null; state.remoteConnected = false; });
+          };
+          connectLoop();
+          reconnectTimer = setInterval(connectLoop, 2500);
+        });
+      }
+    }
+    initPeer();
+
+    // ==================== GAMEPAD POLLING ====================
+    function pollGamepad(t) {
+      if (state.role === 'receiver' && state.remoteConnected && !state.demoMode) return;
+
+      if (state.demoMode) {
+        state.lx = Math.cos(t * 4.5) * 0.9;
+        state.ly = Math.sin(t * 4.5) * 0.9;
+        state.rx = Math.sin(t * 3.2) * 0.85;
+        state.ry = Math.cos(t * 3.2) * 0.85;
+        state.l2 = (Math.sin(t * 5) + 1) * 0.4;
+        state.r2 = (Math.cos(t * 5) + 1) * 0.4;
+        state.btns.fill(false);
+        const idx = Math.floor((t * 4) % 16);
+        state.btns[idx] = (t * 4) % 1 < 0.45;
+      } else {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        let pad = null;
+        for (let i = 0; i < pads.length; i++) {
+          if (pads[i] && pads[i].connected) { pad = pads[i]; break; }
+        }
+        if (pad) {
+          if (!state.gamepadConnected) {
+            state.gamepadConnected = true;
+            setStatus(`🟢 เชื่อมต่อจอย: ${pad.id.slice(0, 26)}`, 'ok');
+          }
+          const dz = (v) => Math.abs(v) < 0.06 ? 0 : v;
+          state.lx = dz(pad.axes[0] || 0);
+          state.ly = dz(pad.axes[1] || 0);
+          state.rx = dz(pad.axes[2] || 0);
+          state.ry = dz(pad.axes[3] || 0);
+          for (let i = 0; i < 18; i++) state.btns[i] = pad.buttons[i] ? pad.buttons[i].pressed : false;
+          state.l2 = pad.buttons[6] ? pad.buttons[6].value : 0;
+          state.r2 = pad.buttons[7] ? pad.buttons[7].value : 0;
+        }
+      }
+
+      if (state.role === 'sender' && activeConn && activeConn.open) {
+        let mask = 0;
+        for (let i = 0; i < 18; i++) if (state.btns[i]) mask |= (1 << i);
+        activeConn.send({
+          t: 'pad',
+          lx: Number(state.lx.toFixed(3)), ly: Number(state.ly.toFixed(3)),
+          rx: Number(state.rx.toFixed(3)), ry: Number(state.ry.toFixed(3)),
+          l2: Number(state.l2.toFixed(2)), r2: Number(state.r2.toFixed(2)),
+          b: mask
+        });
+      }
+    }
+
+    // ==================== WRAPLESS PS5 CONTROLLER (หันด้ามจับเข้าหาตัวละคร) ====================
+    // วาดทับบริเวณมือเดิม (ตำแหน่งสัมพัทธ์กับภาพต้นฉบับ 925 x 1024)
+    const STICK_R = 13;
+
+    function drawOrientedPS5Controller(t) {
+      ctx.save();
+      // ตำแหน่งหน้าอก/มือของตัวละครในภาพต้นฉบับ (x: 492, y: 525)
+      ctx.translate(492, 526);
+      ctx.rotate(-0.04); // เอียงตามแนวไหล่ตัวละคร
+
+      const anyBtn = state.btns.some(Boolean);
+      const stickMag = Math.max(Math.hypot(state.lx, state.ly), Math.hypot(state.rx, state.ry));
+      const rumbleX = anyBtn ? Math.sin(t * 55) * 1.4 : 0;
+      const rumbleY = anyBtn ? Math.cos(t * 48) * 1.4 : 0;
+      ctx.translate(rumbleX, rumbleY);
+
+      // แสงไฟ LED สีฟ้าจากจอย PS5 สะท้อนบนเสื้อยืดสีชมพู
+      const ledGlow = ctx.createRadialGradient(0, -25, 10, 0, -25, 130);
+      ledGlow.addColorStop(0, anyBtn || stickMag > 0.2 ? 'rgba(0, 229, 255, 0.35)' : 'rgba(0, 229, 255, 0.14)');
+      ledGlow.addColorStop(1, 'rgba(0, 229, 255, 0)');
+      ctx.fillStyle = ledGlow;
+      ctx.beginPath();
+      ctx.arc(0, -25, 130, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 1. ปุ่มทริกเกอร์ด้านหน้าจอย (L1 / R1 / L2 / R2) หันออกด้านหน้าผู้ชม
+      [-1, 1].forEach(s => {
+        const pressed = s === -1 ? (state.btns[4] || state.l2 > 0.2) : (state.btns[5] || state.r2 > 0.2);
+        ctx.save();
+        ctx.translate(s * 68, 32 + (pressed ? -3 : 0));
+        ctx.fillStyle = pressed ? '#38BDF8' : '#1E293B';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.2;
+        if (pressed) { ctx.shadowColor = '#38BDF8'; ctx.shadowBlur = 12; }
+        ctx.beginPath();
+        ctx.roundRect(-22, -7, 44, 15, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // 2. โครงบอดี้จอย PS5 DualSense สีขาว (หันด้ามจับ Grips ชี้เข้าหาตัวละครด้านบน-ข้าง)
+      const shellGrad = ctx.createLinearGradient(0, -35, 0, 36);
+      shellGrad.addColorStop(0, '#E2E8F0');
+      shellGrad.addColorStop(0.4, '#FFFFFF');
+      shellGrad.addColorStop(1, '#CBD5E1');
+
+      ctx.fillStyle = shellGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.8;
+      ctx.lineJoin = 'round';
+
+      ctx.beginPath();
+      // ขอบด้านหน้าจอย (ฝั่งผู้ชม)
+      ctx.moveTo(-64, 30);
+      ctx.bezierCurveTo(-25, 36, 25, 36, 64, 30);
+      // โค้งไหล่ขวาไปหาด้ามจับขวา (ชี้เข้าหาลำตัวตัวละคร)
+      ctx.bezierCurveTo(108, 26, 126, 2, 114, -28);
+      ctx.bezierCurveTo(106, -44, 84, -42, 72, -22);
+      // โค้งเว้าด้านในระหว่างด้ามจับทั้งสองข้าง (ชิดอกตัวละคร)
+      ctx.bezierCurveTo(50, -14, -50, -14, -72, -22);
+      // ด้ามจับซ้าย (ชี้เข้าหาลำตัวตัวละคร)
+      ctx.bezierCurveTo(-84, -42, -106, -44, -114, -28);
+      ctx.bezierCurveTo(-126, 2, -108, 26, -64, 30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 3. แกนกลางสีดำทูโทน DualSense (ฝั่งใกล้ตัวละคร)
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-58, 4);
+      ctx.bezierCurveTo(-36, 12, 36, 12, 58, 4);
+      ctx.bezierCurveTo(70, -10, 56, -22, 38, -18);
+      ctx.bezierCurveTo(16, -13, -16, -13, -38, -18);
+      ctx.bezierCurveTo(-56, -22, -70, -10, -58, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 4. Touchpad + ไฟ LED Lightbar สีฟ้าของ PS5 (หันหน้าเข้าหาตัวละคร)
+      ctx.save();
+      ctx.translate(0, 18);
+      ctx.strokeStyle = '#00E5FF';
+      ctx.shadowColor = '#00E5FF';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-40, 10); ctx.lineTo(-34, -8);
+      ctx.moveTo(40, 10); ctx.lineTo(34, -8);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = state.btns[17] ? '#E0F2FE' : '#F8FAFC';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-36, 11);
+      ctx.lineTo(36, 11);
+      ctx.lineTo(30, -7);
+      ctx.lineTo(-30, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // 5. ปุ่ม D-Pad (ฝั่งซ้ายของตัวละคร)
+      const dpads = [
+        { idx: 12, x: -76, y: 16 },
+        { idx: 13, x: -76, y: -2 },
+        { idx: 14, x: -87, y: 7 },
+        { idx: 15, x: -65, y: 7 }
+      ];
+      dpads.forEach(b => {
+        const on = state.btns[b.idx];
+        ctx.fillStyle = on ? '#38BDF8' : '#E2E8F0';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(b.x - 5.5, b.y - 5.5, 11, 11, 3);
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      // 6. ปุ่มสัญลักษณ์ PS5 (△ ○ × □ ฝั่งขวาของตัวละคร)
+      const faceBtns = [
+        { idx: 3, x: 76, y: 18, c: '#10B981' }, // Triangle
+        { idx: 1, x: 88, y: 7, c: '#F43F5E' },  // Circle
+        { idx: 0, x: 76, y: -4, c: '#38BDF8' }, // Cross
+        { idx: 2, x: 64, y: 7, c: '#EC4899' }   // Square
+      ];
+      faceBtns.forEach(b => {
+        const on = state.btns[b.idx];
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        if (on) { ctx.shadowColor = b.c; ctx.shadowBlur = 12; }
+        ctx.fillStyle = on ? b.c : '#F8FAFC';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // 7. ก้านอนาล็อกคู่ (L-Stick / R-Stick)
+      const sticks = [
+        { bx: -36, by: -5, dx: state.lx * STICK_R, dy: state.ly * STICK_R * 0.8, p: state.btns[10], c: '#00F0FF' },
+        { bx: 36, by: -5, dx: state.rx * STICK_R, dy: state.ry * STICK_R * 0.8, p: state.btns[11], c: '#FF2E93' }
+      ];
+      sticks.forEach(st => {
+        ctx.fillStyle = '#0F172A';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.ellipse(st.bx, st.by, 16, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(st.bx + st.dx, st.by + st.dy);
+        ctx.fillStyle = st.p ? st.c : '#334155';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 12.5, 10.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // 8. วาดมือและนิ้วโป้งทั้งสองข้างกุมด้ามจับจอย + ขยับนิ้วโป้งตามการกดปุ่ม/ควงอนาล็อก!
+      [-1, 1].forEach(s => {
+        const isLeft = s === -1;
+        const thumb = isLeft ? state.thumbL : state.thumbR;
+
+        // ฝ่ามือด้านข้างกุมด้ามจับจอย
+        ctx.save();
+        ctx.translate(s * 96, -12);
+        ctx.rotate(s * -0.35);
+        ctx.fillStyle = '#F3C5AE';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.roundRect(-18, -22, 36, 46, 16);
+        ctx.fill();
+        ctx.stroke();
+
+        // ข้อนิ้วมือ 3 นิ้วด้านล่างประคองจอย
+        for (let f = 0; f < 3; f++) {
+          ctx.beginPath();
+          ctx.roundRect(s * -14, -14 + f * 12, 22, 11, 5);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // นิ้วโป้ง (Thumb) ขยับหมุนตามอนาล็อกหรือตบลงบนปุ่มกด!
+        ctx.save();
+        const tx = thumb.x;
+        const ty = thumb.y + thumb.press * 3;
+        const baseFingerX = s * 86;
+        const baseFingerY = -18;
+        const ang = Math.atan2(ty - baseFingerY, tx - baseFingerX);
+
+        ctx.fillStyle = '#F6CEB8';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+
+        ctx.beginPath();
+        ctx.moveTo(baseFingerX, baseFingerY - 8);
+        ctx.quadraticCurveTo((baseFingerX + tx) * 0.5, (baseFingerY + ty) * 0.5 - 10, tx, ty - 7);
+        ctx.arc(tx, ty, 8, -Math.PI / 2, Math.PI / 2, isLeft);
+        ctx.quadraticCurveTo((baseFingerX + tx) * 0.5, (baseFingerY + ty) * 0.5 + 8, baseFingerX, baseFingerY + 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      ctx.restore();
+    }
+
+    // ==================== แอนิเมชันดวงตา & ลูกเล่นตอนอยู่นิ่ง (IDLE ANIMATION) ====================
+    function drawDynamicEyesAndEffects(t) {
+      // ตำแหน่งดวงตาซ้าย-ขวาในภาพต้นฉบับ (925 x 1024)
+      // ตาซ้ายของตัวละคร: (383, 305), ตาขวาของตัวละคร: (447, 316)
+      const eyes = [
+        { x: 383, y: 305, rx: 19, ry: 11, rot: 0.14 },
+        { x: 447, y: 316, rx: 18, ry: 11, rot: 0.18 }
+      ];
+
+      // 1. วาดลูกตาดำขยับกลอกตามจอยหรือมองไปมาตอนอยู่นิ่ง
+      if (state.blinkProgress < 0.7) {
+        eyes.forEach(e => {
+          ctx.save();
+          ctx.translate(e.x + state.lookX * 3.5, e.y + state.lookY * 2.5);
+          ctx.rotate(e.rot);
+          ctx.fillStyle = '#2B2220';
+          ctx.beginPath();
+          ctx.ellipse(0, 1, 6.5, 7.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // จุดแสงไฮไลท์ในดวงตา
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(-2.2, -2, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+      }
+
+      // 2. วาดเปลือกตาสีเนื้อปิดลงมาตอนกระพริบตา
+      if (state.blinkProgress > 0.05) {
+        eyes.forEach(e => {
+          ctx.save();
+          ctx.translate(e.x, e.y);
+          ctx.rotate(e.rot);
+
+          ctx.beginPath();
+          ctx.ellipse(0, 0, e.rx + 2, e.ry + 2, 0, 0, Math.PI * 2);
+          ctx.clip();
+
+          // แผ่นเปลือกตาสีเนื้อเลื่อนลงมาปิดตา
+          const lidY = -e.ry * 2.2 + state.blinkProgress * (e.ry * 2.3);
+          ctx.fillStyle = '#EBB99F';
+          ctx.fillRect(-e.rx - 4, lidY - e.ry, (e.rx + 4) * 2, e.ry * 2.2);
+
+          // เส้นขนตาบนโค้งลงมาตามเปลือกตา
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(-e.rx, lidY + e.ry);
+          ctx.quadraticCurveTo(0, lidY + e.ry + 3, e.rx, lidY + e.ry);
+          ctx.stroke();
+
+          ctx.restore();
+        });
+      }
+
+      // 3. ลูกเล่นโน้ตดนตรี & คลื่นเสียงลอยออกจากหูฟัง AirPods (พิกัด x: 356, y: 332)
+      for (let i = state.musicNotes.length - 1; i >= 0; i--) {
+        const n = state.musicNotes[i];
+        ctx.save();
+        ctx.translate(n.x, n.y);
+        ctx.rotate(n.rot);
+        ctx.globalAlpha = n.alpha;
+        ctx.fillStyle = '#38BDF8';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.5;
+        ctx.font = '700 22px "Prompt", sans-serif';
+        ctx.strokeText(n.sym, 0, 0);
+        ctx.fillText(n.sym, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // ==================== MAIN LOOP ====================
+    let lastTime = performance.now();
+    let noteTimer = 1.5;
+
+    function animate(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const t = now / 1000;
+
+      pollGamepad(t);
+
+      if (state.liteMode && state.role === 'sender') {
+        ctx.clearRect(0, 0, W, H);
+        requestAnimationFrame(animate);
+        return;
+      }
+
+      // คำนวณเป้าหมายนิ้วโป้งซ้าย-ขวา
+      let targetLX = -36 + state.lx * STICK_R;
+      let targetLY = -5 + state.ly * STICK_R * 0.8;
+      let pressL = state.btns[10] ? 1 : 0;
+
+      if (state.btns[12]) { targetLX = -76; targetLY = 16; pressL = 1; }
+      else if (state.btns[13]) { targetLX = -76; targetLY = -2; pressL = 1; }
+      else if (state.btns[14]) { targetLX = -87; targetLY = 7; pressL = 1; }
+      else if (state.btns[15]) { targetLX = -65; targetLY = 7; pressL = 1; }
+
+      let targetRX = 36 + state.rx * STICK_R;
+      let targetRY = -5 + state.ry * STICK_R * 0.8;
+      let pressR = state.btns[11] ? 1 : 0;
+
+      if (state.btns[3]) { targetRX = 76; targetRY = 18; pressR = 1; }
+      else if (state.btns[1]) { targetRX = 88; targetRY = 7; pressR = 1; }
+      else if (state.btns[0]) { targetRX = 76; targetRY = -4; pressR = 1; }
+      else if (state.btns[2]) { targetRX = 64; targetRY = 7; pressR = 1; }
+
+      const sm = Math.min(1, dt * 26);
+      state.thumbL.x += (targetLX - state.thumbL.x) * sm;
+      state.thumbL.y += (targetLY - state.thumbL.y) * sm;
+      state.thumbL.press += (pressL - state.thumbL.press) * sm;
+
+      state.thumbR.x += (targetRX - state.thumbR.x) * sm;
+      state.thumbR.y += (targetRY - state.thumbR.y) * sm;
+      state.thumbR.press += (pressR - state.thumbR.press) * sm;
+
+      // อัปเดตการกระพริบตาและกลอกตาตอนอยู่นิ่ง
+      state.blinkTimer -= dt;
+      if (state.blinkTimer <= 0) {
+        state.blinkProgress += dt * 13;
+        if (state.blinkProgress >= 1) {
+          state.blinkProgress = 0;
+          if (!state.doubleBlink && Math.random() < 0.25) {
+            state.doubleBlink = true;
+            state.blinkTimer = 0.12;
+          } else {
+            state.doubleBlink = false;
+            state.blinkTimer = 2.4 + Math.random() * 3.5;
+          }
+        }
+      }
+
+      const stickMag = Math.hypot(state.lx, state.ly) + Math.hypot(state.rx, state.ry);
+      if (stickMag > 0.15) {
+        state.lookX += (state.lx - state.lookX) * dt * 10;
+        state.lookY += (state.ly - state.lookY) * dt * 10;
+      } else {
+        state.idleLookTimer -= dt;
+        if (state.idleLookTimer <= 0) {
+          state.idleLookTimer = 2.0 + Math.random() * 2.5;
+          state.idleLookX = (Math.random() - 0.5) * 1.3;
+          state.idleLookY = (Math.random() - 0.5) * 0.9;
+        }
+        state.lookX += (state.idleLookX - state.lookX) * dt * 5;
+        state.lookY += (state.idleLookY - state.lookY) * dt * 5;
+      }
+
+      // อัปเดตโน้ตดนตรีลอยออกจาก AirPods
+      noteTimer -= dt;
+      if (noteTimer <= 0) {
+        noteTimer = 1.6 + Math.random() * 1.4;
+        state.musicNotes.push({
+          x: 348, y: 325,
+          vx: -18 - Math.random() * 14,
+          vy: -28 - Math.random() * 16,
+          rot: (Math.random() - 0.5) * 0.4,
+          sym: Math.random() > 0.5 ? '♪' : '♫',
+          alpha: 1,
+          life: 0
+        });
+      }
+      for (let i = state.musicNotes.length - 1; i >= 0; i--) {
+        const n = state.musicNotes[i];
+        n.life += dt;
+        n.x += n.vx * dt;
+        n.y += n.vy * dt;
+        n.alpha = Math.max(0, 1 - n.life / 1.4);
+        if (n.life >= 1.4) state.musicNotes.splice(i, 1);
+      }
+
+      // ==================== RENDER SCENE ====================
+      ctx.clearRect(0, 0, W, H);
+
+      if (charReady) {
+        const baseW = charCanvas.width;
+        const baseH = charCanvas.height;
+        const scale = Math.min(W / baseW, H / baseH) * 0.96;
+
+        ctx.save();
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-baseW / 2, -baseH / 2);
+
+        // ขยับหายใจและเอียงตัวเบาๆ ตามจังหวะการเล่นเกม
+        const breathY = Math.sin(t * 2.2) * 3.5;
+        const tilt = state.lx * 0.018 + Math.sin(t * 1.4) * 0.008;
+
+        ctx.save();
+        ctx.translate(baseW / 2, baseH * 0.85);
+        ctx.rotate(tilt);
+        ctx.translate(-baseW / 2, -baseH * 0.85 + breathY);
+
+        // 1. วาดรูปตัวละครที่ตัดพื้นหลังดำออกแล้ว
+        ctx.drawImage(charCanvas, 0, 0);
+
+        // 2. วาดลูกเล่นกระพริบตา กลอกตา และโน้ตเพลงจาก AirPods
+        drawDynamicEyesAndEffects(t);
+
+        // 3. วาดจอย PS5 DualSense ที่หันด้ามจับเข้าหาตัวเรา + มือและนิ้วโป้งขยับตามปุ่มกด
+        drawOrientedPS5Controller(t);
+
+        ctx.restore();
+        ctx.restore();
+      } else {
+        // ข้อความแจ้งเตือนระหว่างรอไฟล์ภาพ character.png
+        ctx.fillStyle = 'rgba(20, 18, 26, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 210, H / 2 - 45, 420, 90, 16);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '600 15px "Prompt", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ไม่พบไฟล์ character.png ในโฟลเดอร์', W / 2, H / 2 - 12);
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '500 12px "Prompt", sans-serif';
+        ctx.fillText('เลื่อนเมาส์ไปมุมขวาบน กด "🖼️ เลือกรูป" หรือวางไฟล์ character.png คู่กัน', W / 2, H / 2 + 16);
+      }
+
+      requestAnimationFrame(animate);
+    }
+    requestAnimationFrame(animate);
+
+    // ==================== UI CONTROLS ====================
+    const btnDemo = document.getElementById('btn-demo');
+    btnDemo.addEventListener('click', () => {
+      state.demoMode = !state.demoMode;
+      btnDemo.classList.toggle('active', state.demoMode);
+      if (!state.demoMode) {
+        state.lx = state.ly = state.rx = state.ry = 0;
+        state.btns.fill(false);
+      }
+    });
+
+    const modal = document.getElementById('settings-modal');
+    document.getElementById('btn-settings').addEventListener('click', () => modal.classList.toggle('open'));
+    document.getElementById('btn-close-modal').addEventListener('click', () => modal.classList.remove('open'));
+    document.getElementById('btn-apply-peer').addEventListener('click', () => {
+      state.role = document.getElementById('role-select').value;
+      state.roomId = document.getElementById('room-id').value.trim() || 'nosu123';
+      initPeer();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') document.body.classList.toggle('show-ui');
+    });
+  </script>
+</body>
+</html>
