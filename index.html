@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WebGL Live2D Mesh Avatar PS5 - OBS Overlay</title>
+  <title>3D Anime VTuber PS5 - OBS Overlay</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
@@ -17,134 +18,59 @@
       background: transparent !important;
       font-family: 'Prompt', sans-serif;
     }
-    canvas {
-      display: block;
-      width: 100vw;
-      height: 100vh;
-    }
-    /* แผงควบคุมซ่อนอัตโนมัติ มุมขวาบน (เลื่อนเมาส์ไปชี้ หรือกด ESC) */
+    canvas { display: block; width: 100vw; height: 100vh; }
     #ui-trigger {
-      position: fixed;
-      top: 0;
-      right: 0;
-      width: 290px;
-      height: 75px;
-      z-index: 100;
-      display: flex;
-      justify-content: flex-end;
-      align-items: flex-start;
-      padding: 12px;
+      position: fixed; top: 0; right: 0; width: 280px; height: 75px; z-index: 100;
+      display: flex; justify-content: flex-end; align-items: flex-start; padding: 12px;
     }
     #hud-bar {
-      opacity: 0;
-      transform: translateY(-8px);
-      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-      pointer-events: none;
-      display: flex;
-      gap: 6px;
-      background: rgba(18, 16, 22, 0.92);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      padding: 8px 12px;
-      border-radius: 14px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-      align-items: center;
+      opacity: 0; transform: translateY(-8px); transition: all 0.25s ease;
+      pointer-events: none; display: flex; gap: 6px;
+      background: rgba(18, 16, 22, 0.92); backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.16); padding: 8px 12px;
+      border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); align-items: center;
     }
-    #ui-trigger:hover #hud-bar,
-    body.show-ui #hud-bar {
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: auto;
-    }
-    .status-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #EF4444;
-      box-shadow: 0 0 8px #EF4444;
-    }
+    #ui-trigger:hover #hud-bar, body.show-ui #hud-bar { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    .status-dot { width: 10px; height: 10px; border-radius: 50%; background: #EF4444; box-shadow: 0 0 8px #EF4444; }
     .status-dot.connected { background: #10B981; box-shadow: 0 0 10px #10B981; }
     .status-dot.remote { background: #38BDF8; box-shadow: 0 0 10px #38BDF8; }
     .btn {
-      background: linear-gradient(135deg, #F43F5E, #E11D48);
-      color: #fff;
-      border: none;
-      padding: 6px 11px;
-      border-radius: 9px;
-      font-family: 'Prompt', sans-serif;
-      font-weight: 600;
-      font-size: 12px;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: transform 0.15s, filter 0.15s;
+      background: linear-gradient(135deg, #F43F5E, #E11D48); color: #fff; border: none;
+      padding: 6px 11px; border-radius: 9px; font-family: 'Prompt', sans-serif;
+      font-weight: 600; font-size: 12px; cursor: pointer; white-space: nowrap;
     }
-    .btn:hover { filter: brightness(1.12); transform: scale(1.03); }
     .btn.secondary { background: rgba(255, 255, 255, 0.14); }
     .btn.active { background: linear-gradient(135deg, #10B981, #059669); }
-
     #settings-modal {
-      position: fixed;
-      top: 64px;
-      right: 14px;
-      width: 340px;
-      background: rgba(20, 18, 26, 0.96);
-      backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 16px;
-      padding: 16px;
-      color: #F8FAFC;
-      z-index: 101;
-      display: none;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
-      font-size: 13px;
+      position: fixed; top: 64px; right: 14px; width: 340px;
+      background: rgba(20, 18, 26, 0.96); backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 16px;
+      padding: 16px; color: #F8FAFC; z-index: 101; display: none;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65); font-size: 13px;
     }
     #settings-modal.open { display: block; }
-    .modal-title {
-      font-weight: 700;
-      font-size: 14px;
-      margin-bottom: 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      color: #FDA4AF;
-    }
+    .modal-title { font-weight: 700; font-size: 14px; margin-bottom: 12px; display: flex; justify-content: space-between; color: #FDA4AF; }
     .field { margin-bottom: 11px; }
-    .field label {
-      display: flex;
-      justify-content: space-between;
-      font-size: 12px;
-      color: #CBD5E1;
-      margin-bottom: 4px;
-    }
-    .field input[type="text"], .field select {
-      width: 100%;
-      padding: 7px 10px;
-      border-radius: 8px;
-      border: 1px solid rgba(255,255,255,0.2);
-      background: rgba(0,0,0,0.45);
-      color: #fff;
-      font-family: 'Prompt', sans-serif;
-      font-size: 12px;
+    .field label { display: flex; justify-content: space-between; font-size: 12px; color: #CBD5E1; margin-bottom: 4px; }
+    .field input, .field select {
+      width: 100%; padding: 6px 8px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.45);
+      color: #fff; font-family: 'Prompt', sans-serif; font-size: 12px;
     }
   </style>
 </head>
 <body>
-
   <div id="ui-trigger">
     <div id="hud-bar">
       <div class="status-dot" id="pad-dot"></div>
       <button class="btn secondary" id="btn-demo">🔄 Demo เล่นเกม</button>
-      <label class="btn secondary" style="cursor:pointer;">
-        🖼️ เปลี่ยนรูป
-        <input type="file" id="file-picker" accept="image/*" style="display:none;" />
-      </label>
-      <button class="btn" id="btn-settings">⚙️ ตั้งค่า</button>
+      <button class="btn" id="btn-settings">⚙️ ตั้งค่า 3D</button>
     </div>
   </div>
 
   <div id="settings-modal">
     <div class="modal-title">
-      <span>🎮 WebGL Live2D Mesh (PS5 Reactive)</span>
+      <span>🎮 ตั้งค่าโมเดล 3D VTuber (PS5)</span>
       <span style="cursor:pointer" id="btn-close-modal">✕</span>
     </div>
     <div class="field">
@@ -152,6 +78,10 @@
       <div id="pad-status-text" style="font-size:12px; color:#FBBF24; font-weight:600;">
         เสียบจอยแล้วกดปุ่มใดก็ได้ 1 ครั้งเพื่อเชื่อมต่อ
       </div>
+    </div>
+    <div class="field">
+      <label><span>มุมกล้อง 3D (ซ้าย-ขวา)</span></label>
+      <input type="range" id="cam-angle" min="-0.6" max="0.6" step="0.02" value="-0.15" />
     </div>
     <div class="field">
       <label><span>โหมดการทำงาน (Dual-PC)</span></label>
@@ -170,30 +100,8 @@
     </div>
   </div>
 
-  <canvas id="glcanvas"></canvas>
-
   <script>
-    const canvas = document.getElementById('glcanvas');
-    const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: true });
-
-    let W = window.innerWidth;
-    let H = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-
-    function resize() {
-      W = window.innerWidth;
-      H = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
-      gl.viewport(0, 0, canvas.width, canvas.height);
-    }
-    window.addEventListener('resize', resize);
-    resize();
-
     const params = new URLSearchParams(window.location.search);
-
-    // ==================== STATE ====================
     const state = {
       role: params.get('role') || 'standalone',
       roomId: params.get('id') || 'nosu123',
@@ -201,219 +109,295 @@
       demoMode: params.get('demo') === '1',
       gamepadConnected: false,
       remoteConnected: false,
-
-      lx: 0, ly: 0,
-      rx: 0, ry: 0,
-      l2: 0, r2: 0,
+      lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0,
       btns: new Array(18).fill(false),
-
-      // พารามิเตอร์ WebGL Mesh Deformation
-      breath: 0,
-      headX: 0,
-      headY: 0,
-      headTilt: 0,
-      hairSway: 0,
-      hairVel: 0,
-      ctrlX: 0,
-      ctrlY: 0,
-      ctrlTilt: 0,
-      ctrlPress: 0,
-      blinkTimer: 2.6,
-      blinkVal: 0,
-      doubleBlink: false,
-      eyeLookX: 0,
-      eyeLookY: 0
+      camYaw: -0.15,
+      blinkTimer: 2.5, blinkVal: 0, doubleBlink: false,
+      hairVelX: 0, hairPosX: 0
     };
 
     document.getElementById('role-select').value = state.role;
     document.getElementById('room-id').value = state.roomId;
 
-    // ==================== WEBGL SHADERS & 44x44 DEFORMABLE MESH ====================
-    const vsSource = `
-      attribute vec2 a_pos;
-      attribute vec2 a_uv;
-      uniform vec2 u_scale;
-      varying vec2 v_uv;
-      void main() {
-        gl_Position = vec4(a_pos * u_scale, 0.0, 1.0);
-        v_uv = a_uv;
-      }
-    `;
+    // ==================== THREE.JS SCENE & CEL-SHADED LIGHTING ====================
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(32, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.38, 5.2);
+    camera.lookAt(0, 1.18, 0);
 
-    const fsSource = `
-      precision mediump float;
-      uniform sampler2D u_tex;
-      varying vec2 v_uv;
-      void main() {
-        vec4 col = texture2D(u_tex, v_uv);
-        gl_FragColor = col;
-      }
-    `;
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    document.body.appendChild(renderer.domElement);
 
-    function compileShader(type, src) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      return s;
-    }
-
-    const prog = gl.createProgram();
-    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
-    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
-    gl.linkProgram(prog);
-    gl.useProgram(prog);
-
-    const aPosLoc = gl.getAttribLocation(prog, 'a_pos');
-    const aUvLoc = gl.getAttribLocation(prog, 'a_uv');
-    const uScaleLoc = gl.getUniformLocation(prog, 'u_scale');
-
-    // สร้างตะแกรงจุดควบคุม 44 x 44 จุด (3,872 สามเหลี่ยม) เพื่อดัดภาพอย่างนุ่มนวลเหมือนยางยืด Live2D
-    const GRID_X = 44;
-    const GRID_Y = 44;
-    const numVerts = (GRID_X + 1) * (GRID_Y + 1);
-    const basePositions = new Float32Array(numVerts * 2);
-    const deformedPositions = new Float32Array(numVerts * 2);
-    const uvs = new Float32Array(numVerts * 2);
-
-    let ptr = 0;
-    for (let gy = 0; gy <= GRID_Y; gy++) {
-      const v = gy / GRID_Y;
-      for (let gx = 0; gx <= GRID_X; gx++) {
-        const u = gx / GRID_X;
-        // พิกัด WebGL (-1 ถึง 1, Y ชี้ขึ้น)
-        basePositions[ptr] = u * 2.0 - 1.0;
-        basePositions[ptr + 1] = 1.0 - v * 2.0;
-        uvs[ptr] = u;
-        uvs[ptr + 1] = v;
-        ptr += 2;
-      }
-    }
-
-    const indices = [];
-    for (let gy = 0; gy < GRID_Y; gy++) {
-      for (let gx = 0; gx < GRID_X; gx++) {
-        const i0 = gy * (GRID_X + 1) + gx;
-        const i1 = i0 + 1;
-        const i2 = i0 + (GRID_X + 1);
-        const i3 = i2 + 1;
-        indices.push(i0, i2, i1, i1, i2, i3);
-      }
-    }
-
-    const posBuf = gl.createBuffer();
-    const uvBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(aUvLoc);
-    gl.vertexAttribPointer(aUvLoc, 2, gl.FLOAT, false, 0, 0);
-
-    const idxBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
-
-    const texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-
-    // ==================== ลบพื้นหลังดำ & ตารางหมากรุกเทา-ขาว อัตโนมัติ ====================
-    let imgW = 925, imgH = 1024, texReady = false;
-
-    function uploadCleanedTexture(img) {
-      imgW = img.naturalWidth || img.width;
-      imgH = img.naturalHeight || img.height;
-      const c = document.createElement('canvas');
-      c.width = imgW;
-      c.height = imgH;
-      const cx = c.getContext('2d');
-      cx.drawImage(img, 0, 0);
-
-      const idata = cx.getImageData(0, 0, imgW, imgH);
-      const d = idata.data;
-
-      // ตรวจสอบพิกเซลพื้นหลัง (ดำสนิท, ขาว, หรือตารางหมากรุกสีเทาอ่อน)
-      const isBg = (i) => {
-        if (d[i + 3] < 20) return true;
-        const r = d[i], g = d[i + 1], b = d[i + 2];
-        if (r < 24 && g < 24 && b < 24) return true;
-        const diff = Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b));
-        if (diff <= 12 && r >= 180) return true;
-        return false;
-      };
-
-      const visited = new Uint8Array(imgW * imgH);
-      const stack = [];
-      for (let x = 0; x < imgW; x++) {
-        stack.push(x, (imgH - 1) * imgW + x);
-      }
-      for (let y = 0; y < imgH; y++) {
-        stack.push(y * imgW, y * imgW + (imgW - 1));
-      }
-
-      while (stack.length > 0) {
-        const p = stack.pop();
-        if (visited[p]) continue;
-        visited[p] = 1;
-        const idx = p * 4;
-        if (isBg(idx)) {
-          d[idx + 3] = 0;
-          const px = p % imgW;
-          const py = (p - px) / imgW;
-          if (px > 0) stack.push(p - 1);
-          if (px < imgW - 1) stack.push(p + 1);
-          if (py > 0) stack.push(p - imgW);
-          if (py < imgH - 1) stack.push(p + imgW);
-        }
-      }
-
-      // เก็บขอบ Feather นุ่มๆ รอบตัวละคร 2 ชั้น
-      for (let pass = 0; pass < 2; pass++) {
-        for (let y = 1; y < imgH - 1; y++) {
-          for (let x = 1; x < imgW - 1; x++) {
-            const p = y * imgW + x;
-            const idx = p * 4;
-            if (d[idx + 3] > 0) {
-              const nearEmpty =
-                d[(p - 1) * 4 + 3] === 0 || d[(p + 1) * 4 + 3] === 0 ||
-                d[(p - imgW) * 4 + 3] === 0 || d[(p + imgW) * 4 + 3] === 0;
-              if (nearEmpty && isBg(idx)) d[idx + 3] = 0;
-            }
-          }
-        }
-      }
-
-      cx.putImageData(idata, 0, 0);
-
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-      texReady = true;
-    }
-
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => uploadCleanedTexture(img);
-    img.src = params.get('img') || 'character.png';
-
-    document.getElementById('file-picker').addEventListener('change', (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      const r = new FileReader();
-      r.onload = (ev) => {
-        const im = new Image();
-        im.onload = () => uploadCleanedTexture(im);
-        im.src = ev.target.result;
-      };
-      r.readAsDataURL(f);
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // ==================== PEERJS DUAL-PC CONNECTION ====================
-    let peer = null, activeConn = null, reconnectTimer = null;
+    // Gradient Map สำหรับแสงเงาแบบ Cel-Shading (นุ่มนวลเหมือนอนิเมะ 3D)
+    const gradCanvas = document.createElement('canvas');
+    gradCanvas.width = 4; gradCanvas.height = 1;
+    const gCtx = gradCanvas.getContext('2d');
+    const gData = gCtx.createImageData(4, 1);
+    [135, 195, 235, 255].forEach((v, i) => {
+      gData.data[i * 4] = gData.data[i * 4 + 1] = gData.data[i * 4 + 2] = v;
+      gData.data[i * 4 + 3] = 255;
+    });
+    gCtx.putImageData(gData, 0, 0);
+    const toonGrad = new THREE.CanvasTexture(gradCanvas);
+    toonGrad.minFilter = toonGrad.magFilter = THREE.NearestFilter;
 
+    scene.add(new THREE.HemisphereLight(0xfff6f2, 0x3f374a, 1.2));
+    const keyLight = new THREE.DirectionalLight(0xfffaf5, 1.35);
+    keyLight.position.set(2.4, 4.2, 4.2);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
+    rimLight.position.set(-3.0, 2.5, -2.5);
+    scene.add(rimLight);
+    const ps5Light = new THREE.PointLight(0x00e5ff, 0.75, 2.2);
+    ps5Light.position.set(0, 1.15, 0.78);
+    scene.add(ps5Light);
+
+    const makeToon = (hex) => new THREE.MeshToonMaterial({ color: hex, gradientMap: toonGrad });
+    const matSkin = makeToon(0xf4c4ac);
+    const matSkinShadow = makeToon(0xe0a58b);
+    const matHair = makeToon(0x63402f);
+    const matHairDark = makeToon(0x472c1f);
+    const matShirt = makeToon(0xe67e7e);
+    const matShorts = makeToon(0x1c1c21);
+    const matSock = makeToon(0xf8fafc);
+    const matChairBlack = new THREE.MeshStandardMaterial({ color: 0x1e2028, roughness: 0.55 });
+    const matChairRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+    const matWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
+    const matDarkGrey = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 });
+    const matLedBlue = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+
+    const rootGroup = new THREE.Group();
+    scene.add(rootGroup);
+
+    // 1. เก้าอี้เกมมิ่ง 3D สีดำ-แดง
+    const chairGroup = new THREE.Group();
+    rootGroup.add(chairGroup);
+    const seat = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.65, 12, 20), matChairBlack);
+    seat.rotation.z = Math.PI / 2; seat.scale.set(0.35, 1, 1.15); seat.position.set(0, 0.52, -0.05);
+    chairGroup.add(seat);
+
+    const backBlack = new THREE.Mesh(new THREE.CapsuleGeometry(0.48, 1.15, 12, 24), matChairBlack);
+    backBlack.position.set(0, 1.42, -0.52); backBlack.scale.set(1.12, 1, 0.32); backBlack.rotation.x = -0.14;
+    chairGroup.add(backBlack);
+
+    [-0.56, 0.56].forEach(x => {
+      const wing = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 1.45, 10, 16), matChairRed);
+      wing.position.set(x, 1.42, -0.44); wing.rotation.set(-0.14, 0, x < 0 ? -0.06 : 0.06);
+      chairGroup.add(wing);
+    });
+
+    // 2. ช่วงล่าง กางเกงขาสั้นดำ & ถุงเท้าขาว Nike
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.44, 24, 20), matShorts);
+    pelvis.position.set(0, 0.72, 0.02); pelvis.scale.set(1.05, 0.65, 0.95);
+    rootGroup.add(pelvis);
+
+    const thighL = new THREE.Mesh(new THREE.CapsuleGeometry(0.165, 0.52, 12, 18), matShorts);
+    thighL.position.set(-0.34, 0.68, 0.36); thighL.rotation.set(1.42, 0, 0.28);
+    rootGroup.add(thighL);
+
+    const shinL = new THREE.Mesh(new THREE.CapsuleGeometry(0.125, 0.55, 12, 18), matSkin);
+    shinL.position.set(-0.46, 0.36, 0.64); shinL.rotation.set(0.15, 0, 0.08);
+    rootGroup.add(shinL);
+
+    const thighR = new THREE.Mesh(new THREE.CapsuleGeometry(0.165, 0.56, 12, 18), matShorts);
+    thighR.position.set(0.36, 0.86, 0.32); thighR.rotation.set(0.85, 0, -0.22);
+    rootGroup.add(thighR);
+
+    const shinR = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.52, 12, 18), matSkin);
+    shinR.position.set(0.48, 0.74, 0.56); shinR.rotation.set(-0.18, 0, -0.05);
+    rootGroup.add(shinR);
+
+    const sockR = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.118, 0.32, 20), matSock);
+    sockR.position.set(0.50, 0.44, 0.52); sockR.rotation.set(-0.18, 0, -0.05);
+    rootGroup.add(sockR);
+
+    // 3. ลำตัวเสื้อยืดโอเวอร์ไซส์สีชมพูโอรส
+    const torsoGroup = new THREE.Group();
+    torsoGroup.position.set(0, 0.82, 0);
+    rootGroup.add(torsoGroup);
+
+    const shirtBody = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.44, 0.76, 28), matShirt);
+    shirtBody.position.set(0, 0.36, -0.02); shirtBody.scale.set(1.18, 1, 0.78);
+    torsoGroup.add(shirtBody);
+
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.03, 14, 28), matShirt);
+    collar.position.set(0, 0.73, 0.02); collar.rotation.x = Math.PI / 2 + 0.15;
+    torsoGroup.add(collar);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.28, 20), matSkinShadow);
+    neck.position.set(0, 0.82, -0.01);
+    torsoGroup.add(neck);
+
+    // 4. ศีรษะอนิเมะ 3D + ดวงตา + หูฟัง AirPods + ปอยผมโค้งมน 3D
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.94, 0.01);
+    torsoGroup.add(headGroup);
+
+    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.335, 36, 36), matSkin);
+    headMesh.position.set(0, 0.28, 0.02); headMesh.scale.set(0.95, 1.04, 0.94);
+    headGroup.add(headMesh);
+
+    const jawMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 28, 24), matSkin);
+    jawMesh.position.set(0, 0.11, 0.045); jawMesh.scale.set(0.92, 0.82, 0.84);
+    headGroup.add(jawMesh);
+
+    [-1, 1].forEach(s => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.062, 16, 16), matSkinShadow);
+      ear.position.set(s * 0.325, 0.23, 0.0); ear.scale.set(0.55, 1.1, 0.75);
+      headGroup.add(ear);
+      if (s === -1) {
+        const podHead = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 14), matWhite);
+        podHead.position.set(-0.335, 0.22, 0.04);
+        headGroup.add(podHead);
+        const podStem = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.075, 8, 12), matWhite);
+        podStem.position.set(-0.34, 0.17, 0.05); podStem.rotation.z = -0.15;
+        headGroup.add(podStem);
+      }
+    });
+
+    const eyeGroups = [];
+    [-1, 1].forEach(s => {
+      const eg = new THREE.Group();
+      eg.position.set(s * 0.132, 0.245, 0.302); eg.rotation.y = s * 0.24;
+      headGroup.add(eg);
+
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.066, 20, 20), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      sclera.scale.set(1.16, 0.74, 0.42);
+      eg.add(sclera);
+
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.041, 18, 18), new THREE.MeshBasicMaterial({ color: 0x3f3f46 }));
+      iris.position.set(0, -0.004, 0.023); iris.scale.set(1.0, 1.05, 0.4);
+      eg.add(iris);
+
+      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      shine.position.set(-0.015, 0.013, 0.037);
+      eg.add(shine);
+
+      const lash = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.13, 8, 12), new THREE.MeshBasicMaterial({ color: 0x1c1412 }));
+      lash.rotation.z = Math.PI / 2 + s * -0.06; lash.position.set(0, 0.036, 0.024);
+      eg.add(lash);
+
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.115, 8, 12), new THREE.MeshBasicMaterial({ color: 0x2b1b14 }));
+      brow.rotation.z = Math.PI / 2 + s * 0.08; brow.position.set(0, 0.092, 0.024);
+      eg.add(brow);
+
+      eyeGroups.push({ group: eg, iris, brow, side: s });
+    });
+
+    const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.065, 8, 10), new THREE.MeshBasicMaterial({ color: 0x2b1b14 }));
+    mouth.rotation.z = Math.PI / 2 + 0.06; mouth.position.set(0, 0.11, 0.292);
+    headGroup.add(mouth);
+
+    // ทรงผม 3D แบบปอยผมโค้งมนมีมิติ (Capsule Tuft Hair)
+    const hairBase = new THREE.Mesh(new THREE.SphereGeometry(0.37, 32, 32), matHairDark);
+    hairBase.position.set(0, 0.34, -0.03); hairBase.scale.set(1.04, 1.05, 1.05);
+    headGroup.add(hairBase);
+
+    const hairPhysicsGroup = new THREE.Group();
+    hairPhysicsGroup.position.set(0, 0.35, 0);
+    headGroup.add(hairPhysicsGroup);
+
+    const tufts = [
+      { x: 0.0, y: 0.34, z: 0.02, rx: 0.1, rz: -0.12, r: 0.09, len: 0.22 },
+      { x: -0.14, y: 0.32, z: 0.04, rx: 0.15, rz: 0.36, r: 0.09, len: 0.20 },
+      { x: 0.15, y: 0.31, z: 0.03, rx: 0.12, rz: -0.38, r: 0.09, len: 0.20 },
+      { x: -0.26, y: 0.22, z: 0.02, rx: 0.1, rz: 0.68, r: 0.085, len: 0.18 },
+      { x: 0.27, y: 0.21, z: 0.02, rx: 0.1, rz: -0.70, r: 0.085, len: 0.18 },
+      { x: -0.34, y: 0.04, z: 0.08, rx: 0.15, rz: 2.68, r: 0.075, len: 0.20 },
+      { x: 0.34, y: 0.04, z: 0.08, rx: 0.15, rz: -2.68, r: 0.075, len: 0.20 },
+      { x: -0.19, y: 0.03, z: 0.31, rx: 0.38, rz: 2.86, r: 0.065, len: 0.18 },
+      { x: -0.08, y: 0.01, z: 0.34, rx: 0.42, rz: 3.02, r: 0.068, len: 0.19 },
+      { x: 0.03, y: 0.00, z: 0.35, rx: 0.42, rz: -3.08, r: 0.068, len: 0.20 },
+      { x: 0.14, y: 0.02, z: 0.33, rx: 0.40, rz: -2.90, r: 0.065, len: 0.18 },
+      { x: 0.23, y: 0.04, z: 0.30, rx: 0.35, rz: -2.72, r: 0.06, len: 0.16 }
+    ];
+    tufts.forEach(tf => {
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(tf.r, tf.len, 10, 14), matHair);
+      m.position.set(tf.x, tf.y, tf.z); m.rotation.set(tf.rx, 0, tf.rz); m.scale.set(1, 1, 0.72);
+      hairPhysicsGroup.add(m);
+    });
+
+    // 5. แขนและจอย PS5 DualSense 3D (ด้ามจับหันเข้าหาตัวละคร)
+    const ctrlGroup = new THREE.Group();
+    ctrlGroup.position.set(0, 0.34, 0.46);
+    torsoGroup.add(ctrlGroup);
+
+    [-1, 1].forEach(s => {
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.23, 0.44, 22), matShirt);
+      sleeve.position.set(s * 0.46, 0.48, 0.04); sleeve.rotation.set(0.35, 0, s * 0.55);
+      torsoGroup.add(sleeve);
+
+      const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.34, 12, 16), matSkin);
+      forearm.position.set(s * 0.34, 0.02, -0.14); forearm.rotation.set(1.25, 0, s * -0.45);
+      ctrlGroup.add(forearm);
+    });
+
+    const padBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.34, 12, 20), matWhite);
+    padBody.rotation.z = Math.PI / 2; padBody.scale.set(0.85, 1, 1.55);
+    ctrlGroup.add(padBody);
+
+    const padCore = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.20, 12, 18), matDarkGrey);
+    padCore.rotation.z = Math.PI / 2; padCore.position.set(0, 0.004, -0.02); padCore.scale.set(0.88, 1, 1.35);
+    ctrlGroup.add(padCore);
+
+    [-1, 1].forEach(s => {
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.19, 12, 16), matWhite);
+      grip.position.set(s * 0.23, -0.025, -0.11); grip.rotation.set(1.28, 0, s * -0.22);
+      ctrlGroup.add(grip);
+
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.078, 16, 16), matSkin);
+      hand.position.set(s * 0.24, 0.02, -0.06); hand.scale.set(0.95, 0.85, 1.25);
+      ctrlGroup.add(hand);
+    });
+
+    const touchpad = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.018, 0.10), matWhite);
+    touchpad.position.set(0, 0.056, 0.03);
+    ctrlGroup.add(touchpad);
+
+    const lightbar = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.016, 0.11), matLedBlue);
+    lightbar.position.set(0, 0.050, 0.03);
+    ctrlGroup.add(lightbar);
+
+    const stickLMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.034, 0.038, 16), matDarkGrey);
+    stickLMesh.position.set(-0.088, 0.065, -0.03);
+    ctrlGroup.add(stickLMesh);
+
+    const stickRMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.034, 0.038, 16), matDarkGrey);
+    stickRMesh.position.set(0.088, 0.065, -0.03);
+    ctrlGroup.add(stickRMesh);
+
+    const thumbLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.023, 0.085, 10, 14), matSkin);
+    thumbLMesh.rotation.set(1.4, 0, -0.65);
+    ctrlGroup.add(thumbLMesh);
+
+    const thumbRMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.023, 0.085, 10, 14), matSkin);
+    thumbRMesh.rotation.set(1.4, 0, 0.65);
+    ctrlGroup.add(thumbRMesh);
+
+    const actionBtnMeshes = [
+      { idx: 3, x: 0.175, z: 0.038, c: 0x10b981 },
+      { idx: 1, x: 0.21, z: 0.005, c: 0xf43f5e },
+      { idx: 0, x: 0.175, z: -0.028, c: 0x38bdf8 },
+      { idx: 2, x: 0.14, z: 0.005, c: 0xec4899 }
+    ].map(b => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.018, 14), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+      m.position.set(b.x, 0.056, b.z);
+      ctrlGroup.add(m);
+      return { ...b, mesh: m };
+    });
+
+    // ==================== PEERJS DUAL-PC & GAMEPAD ====================
+    let peer = null, activeConn = null, reconnectTimer = null;
     function setStatus(text, type) {
       const el = document.getElementById('pad-status-text');
       const dot = document.getElementById('pad-dot');
@@ -427,21 +411,18 @@
       if (peer) { peer.destroy(); peer = null; }
       if (reconnectTimer) { clearInterval(reconnectTimer); reconnectTimer = null; }
       if (state.role === 'standalone' || !window.Peer) return;
-
       const cleanId = state.roomId.replace(/[^a-zA-Z0-9_-]/g, '') || 'nosu123';
-      const rxId = `webgl_mesh_ps5_${cleanId}_rx`;
+      const rxId = `vtuber3d_ps5_${cleanId}_rx`;
 
       if (state.role === 'receiver') {
         peer = new Peer(rxId);
         peer.on('open', () => setStatus(`รอรับสัญญาณจอยข้ามเครื่อง (${cleanId})...`, 'remote'));
         peer.on('connection', (conn) => {
-          activeConn = conn;
-          state.remoteConnected = true;
+          activeConn = conn; state.remoteConnected = true;
           setStatus(`🟢 เชื่อมต่อจอยข้ามเครื่องสำเร็จ! (${cleanId})`, 'remote');
           conn.on('data', (d) => {
             if (d && d.t === 'pad') {
-              state.lx = d.lx; state.ly = d.ly;
-              state.rx = d.rx; state.ry = d.ry;
+              state.lx = d.lx; state.ly = d.ly; state.rx = d.rx; state.ry = d.ry;
               state.l2 = d.l2; state.r2 = d.r2;
               for (let i = 0; i < 18; i++) state.btns[i] = Boolean(d.b & (1 << i));
             }
@@ -456,8 +437,7 @@
             if (activeConn && activeConn.open) return;
             const conn = peer.connect(rxId, { reliable: false });
             conn.on('open', () => {
-              activeConn = conn;
-              state.remoteConnected = true;
+              activeConn = conn; state.remoteConnected = true;
               setStatus(`🟢 กำลังส่งสัญญาณจอย PS5 (${cleanId})`, 'ok');
             });
             conn.on('close', () => { activeConn = null; state.remoteConnected = false; });
@@ -469,254 +449,141 @@
     }
     initPeer();
 
-    // ==================== GAMEPAD POLLING ====================
     function pollGamepad(t) {
       if (state.role === 'receiver' && state.remoteConnected && !state.demoMode) return;
-
       if (state.demoMode) {
-        state.lx = Math.cos(t * 4.0) * 0.9;
-        state.ly = Math.sin(t * 4.0) * 0.9;
-        state.rx = Math.sin(t * 3.1) * 0.85;
-        state.ry = Math.cos(t * 3.1) * 0.85;
-        state.l2 = (Math.sin(t * 4.5) + 1) * 0.45;
-        state.r2 = (Math.cos(t * 4.5) + 1) * 0.45;
+        state.lx = Math.cos(t * 3.8) * 0.9; state.ly = Math.sin(t * 3.8) * 0.9;
+        state.rx = Math.sin(t * 2.9) * 0.85; state.ry = Math.cos(t * 2.9) * 0.85;
+        state.l2 = (Math.sin(t * 4.5) + 1) * 0.45; state.r2 = (Math.cos(t * 4.5) + 1) * 0.45;
         state.btns.fill(false);
         const idx = Math.floor((t * 4.5) % 16);
         state.btns[idx] = (t * 4.5) % 1 < 0.45;
       } else {
         const pads = navigator.getGamepads ? navigator.getGamepads() : [];
         let pad = null;
-        for (let i = 0; i < pads.length; i++) {
-          if (pads[i] && pads[i].connected) { pad = pads[i]; break; }
-        }
+        for (let i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) { pad = pads[i]; break; }
         if (pad) {
           if (!state.gamepadConnected) {
             state.gamepadConnected = true;
             setStatus(`🟢 พบจอย PS5: ${pad.id.slice(0, 24)}`, 'ok');
           }
           const dz = (v) => Math.abs(v) < 0.06 ? 0 : v;
-          state.lx = dz(pad.axes[0] || 0);
-          state.ly = dz(pad.axes[1] || 0);
-          state.rx = dz(pad.axes[2] || 0);
-          state.ry = dz(pad.axes[3] || 0);
+          state.lx = dz(pad.axes[0] || 0); state.ly = dz(pad.axes[1] || 0);
+          state.rx = dz(pad.axes[2] || 0); state.ry = dz(pad.axes[3] || 0);
           for (let i = 0; i < 18; i++) state.btns[i] = pad.buttons[i] ? pad.buttons[i].pressed : false;
           state.l2 = pad.buttons[6] ? pad.buttons[6].value : 0;
           state.r2 = pad.buttons[7] ? pad.buttons[7].value : 0;
         }
       }
-
       if (state.role === 'sender' && activeConn && activeConn.open) {
         let mask = 0;
         for (let i = 0; i < 18; i++) if (state.btns[i]) mask |= (1 << i);
         activeConn.send({
-          t: 'pad',
-          lx: Number(state.lx.toFixed(3)), ly: Number(state.ly.toFixed(3)),
+          t: 'pad', lx: Number(state.lx.toFixed(3)), ly: Number(state.ly.toFixed(3)),
           rx: Number(state.rx.toFixed(3)), ry: Number(state.ry.toFixed(3)),
-          l2: Number(state.l2.toFixed(2)), r2: Number(state.r2.toFixed(2)),
-          b: mask
+          l2: Number(state.l2.toFixed(2)), r2: Number(state.r2.toFixed(2)), b: mask
         });
       }
     }
 
-    // ==================== SMOOTH MESH WEIGHTS & DEFORMATION ====================
-    const smoothstep = (edge0, edge1, x) => {
-      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-      return t * t * (3 - 2 * t);
-    };
+    // ==================== MAIN LOOP ====================
+    let lastTime = performance.now();
+    function animate(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const t = now / 1000;
+      pollGamepad(t);
 
-    function updateMeshVertices(dt, t) {
+      if (state.liteMode && state.role === 'sender') {
+        renderer.clear();
+        requestAnimationFrame(animate);
+        return;
+      }
+
       const stickMag = Math.hypot(state.lx, state.ly) + Math.hypot(state.rx, state.ry);
       const anyPress = state.btns.some(Boolean) || state.l2 > 0.2 || state.r2 > 0.2;
 
-      // 1. ลมหายใจธรรมชาติ
-      state.breath = Math.sin(t * 2.2);
+      rootGroup.rotation.y += (state.camYaw - rootGroup.rotation.y) * Math.min(1, dt * 8);
+      const breath = Math.sin(t * 2.2);
+      torsoGroup.position.y = 0.82 + breath * 0.015;
+      shirtBody.scale.set(1.18 + breath * 0.015, 1, 0.78 + breath * 0.02);
 
-      // 2. เป้าหมายการขยับหัวและปอยผม
-      const tHeadX = stickMag > 0.1 ? (state.lx * 0.024 + state.rx * 0.012) : Math.sin(t * 1.15) * 0.008;
-      const tHeadY = stickMag > 0.1 ? (-state.ly * 0.018 - (anyPress ? 0.01 : 0)) : Math.cos(t * 1.4) * 0.006;
-      const tHeadTilt = stickMag > 0.1 ? (-state.lx * 0.045) : Math.sin(t * 1.15) * 0.018;
+      const targetHeadYaw = stickMag > 0.1 ? (state.lx * 0.24 + state.rx * 0.14) : Math.sin(t * 1.1) * 0.07;
+      const targetHeadPitch = stickMag > 0.1 ? (state.ly * 0.16 + (anyPress ? 0.08 : 0)) : Math.cos(t * 1.4) * 0.04;
+      const targetHeadRoll = stickMag > 0.1 ? (-state.lx * 0.12) : Math.sin(t * 1.2) * 0.04;
 
-      const prevHX = state.headX;
-      state.headX += (tHeadX - state.headX) * Math.min(1, dt * 10);
-      state.headY += (tHeadY - state.headY) * Math.min(1, dt * 10);
-      state.headTilt += (tHeadTilt - state.headTilt) * Math.min(1, dt * 10);
+      const prevYaw = headGroup.rotation.y;
+      headGroup.rotation.y += (targetHeadYaw - headGroup.rotation.y) * Math.min(1, dt * 10);
+      headGroup.rotation.x += (targetHeadPitch - headGroup.rotation.x) * Math.min(1, dt * 10);
+      headGroup.rotation.z += (targetHeadRoll - headGroup.rotation.z) * Math.min(1, dt * 10);
 
-      const accel = (state.headX - prevHX) / Math.max(0.001, dt);
-      state.hairVel += (-accel * 0.35 - state.hairSway * 36 - state.hairVel * 6) * dt;
-      state.hairSway += state.hairVel * dt;
+      const yawVel = (headGroup.rotation.y - prevYaw) / Math.max(0.001, dt);
+      state.hairVelX += (-yawVel * 0.18 - state.hairPosX * 38 - state.hairVelX * 6) * dt;
+      state.hairPosX += state.hairVelX * dt;
+      hairPhysicsGroup.rotation.z = state.hairPosX;
+      hairPhysicsGroup.rotation.x = Math.sin(t * 2.5) * 0.02 + headGroup.rotation.x * 0.25;
 
-      // 3. การบิดเอียงมือและจอย PS5 ตามปุ่มกดและแกนอนาล็อก
-      const rumbleX = anyPress ? Math.sin(t * 58) * 0.004 : 0;
-      const rumbleY = anyPress ? Math.cos(t * 50) * 0.004 : 0;
-
-      const tCtrlX = state.lx * 0.028 + state.rx * 0.018 + rumbleX;
-      const tCtrlY = -state.ly * 0.022 - state.ry * 0.012 - (anyPress ? 0.012 : 0) + rumbleY;
-      const tCtrlTilt = (state.rx - state.lx) * 0.075;
-      const tCtrlPress = anyPress ? 1 : 0;
-
-      const cSm = Math.min(1, dt * 22);
-      state.ctrlX += (tCtrlX - state.ctrlX) * cSm;
-      state.ctrlY += (tCtrlY - state.ctrlY) * cSm;
-      state.ctrlTilt += (tCtrlTilt - state.ctrlTilt) * cSm;
-      state.ctrlPress += (tCtrlPress - state.ctrlPress) * cSm;
-
-      // 4. กระพริบตาและกลอกตาด้วยพิกเซลจริง
       state.blinkTimer -= dt;
       if (state.blinkTimer <= 0) {
         state.blinkVal += dt * 14;
         if (state.blinkVal >= 1) {
           state.blinkVal = 0;
           if (!state.doubleBlink && Math.random() < 0.28) {
-            state.doubleBlink = true;
-            state.blinkTimer = 0.11;
+            state.doubleBlink = true; state.blinkTimer = 0.11;
           } else {
-            state.doubleBlink = false;
-            state.blinkTimer = 2.3 + Math.random() * 3.4;
+            state.doubleBlink = false; state.blinkTimer = 2.3 + Math.random() * 3.4;
           }
         }
       }
-      const blinkAmt = state.blinkVal > 0 ? Math.sin(state.blinkVal * Math.PI) : 0;
+      const eyeOpen = 1 - (state.blinkVal > 0 ? Math.sin(state.blinkVal * Math.PI) : 0);
 
-      state.eyeLookX += (state.lx * 0.0045 - state.eyeLookX) * Math.min(1, dt * 12);
-      state.eyeLookY += (-state.ly * 0.0035 - state.eyeLookY) * Math.min(1, dt * 12);
+      eyeGroups.forEach(eg => {
+        eg.group.scale.y = Math.max(0.08, eyeOpen);
+        eg.iris.position.x = state.lx * 0.018;
+        eg.iris.position.y = -0.004 - state.ly * 0.012;
+        eg.brow.position.y = 0.092 - (anyPress ? 0.012 : 0);
+        eg.brow.rotation.z = Math.PI / 2 + eg.side * (0.08 - (anyPress ? 0.14 : 0));
+      });
 
-      // 5. คำนวณตำแหน่งจุดตัดทุกจุดบนตะแกรง 44x44 (ไม่มีรอยแยกขาดเด็ดขาด)
-      let ptr = 0;
-      for (let gy = 0; gy <= GRID_Y; gy++) {
-        const v = gy / GRID_Y; // 0 = บนสุด, 1 = ล่างสุด
-        for (let gx = 0; gx <= GRID_X; gx++) {
-          const u = gx / GRID_X; // 0 = ซ้ายสุด, 1 = ขวาสุด
-          let x = basePositions[ptr];
-          let y = basePositions[ptr + 1];
+      const targetCtrlX = state.lx * 0.06 + state.rx * 0.03;
+      const targetCtrlY = 0.34 - state.ly * 0.04 - (anyPress ? 0.025 : 0);
+      const targetCtrlRoll = (state.rx - state.lx) * 0.14;
 
-          // --- โซนที่ 1: ศีรษะและเส้นผมด้านบน (v < 0.36) ---
-          const headWeight = 1.0 - smoothstep(0.29, 0.39, v);
-          if (headWeight > 0.001) {
-            // จุดหมุนฐานคอ (u = 0.42, v = 0.36)
-            const px = 0.42 * 2.0 - 1.0;
-            const py = 1.0 - 0.36 * 2.0;
-            const dx = x - px;
-            const dy = y - py;
+      ctrlGroup.position.x += (targetCtrlX - ctrlGroup.position.x) * Math.min(1, dt * 18);
+      ctrlGroup.position.y += (targetCtrlY - ctrlGroup.position.y) * Math.min(1, dt * 18);
+      ctrlGroup.rotation.z += (targetCtrlRoll - ctrlGroup.rotation.z) * Math.min(1, dt * 16);
 
-            const ang = state.headTilt * headWeight;
-            const cosA = Math.cos(ang);
-            const sinA = Math.sin(ang);
-            const rx = dx * cosA - dy * sinA;
-            const ry = dx * sinA + dy * cosA;
+      stickLMesh.position.set(-0.088 + state.lx * 0.024, 0.065, -0.03 + state.ly * 0.024);
+      stickRMesh.position.set(0.088 + state.rx * 0.024, 0.065, -0.03 + state.ry * 0.024);
 
-            // ปอยผมด้านบน (v < 0.22) พลิ้วตามแรงเหวี่ยง
-            const hairTopWeight = 1.0 - smoothstep(0.08, 0.24, v);
-            const hairShift = state.hairSway * hairTopWeight;
+      let tLX = -0.125 + state.lx * 0.028, tLZ = -0.048 + state.ly * 0.028, pLY = 0.09;
+      if (state.btns[12] || state.btns[13] || state.btns[14] || state.btns[15]) { tLX = -0.175; tLZ = 0.0; pLY = 0.074; }
 
-            x = px + rx + state.headX * headWeight + hairShift;
-            y = py + ry + state.headY * headWeight;
-          }
+      let tRX = 0.125 + state.rx * 0.028, tRZ = -0.048 + state.ry * 0.028, pRY = 0.09;
+      if (state.btns[0] || state.btns[1] || state.btns[2] || state.btns[3]) { tRX = 0.175; tRZ = 0.0; pRY = 0.074; }
 
-          // --- โซนที่ 2: กระพริบตาและกลอกตาด้วยพิกเซลจริง (ไม่วาดทับ) ---
-          // ดวงตาซ้าย-ขวาในภาพต้นฉบับ (u ≈ 0.37 และ 0.465, v ≈ 0.262)
-          const dEye1 = Math.hypot((u - 0.37) * 1.1, (v - 0.258) * 2.4);
-          const dEye2 = Math.hypot((u - 0.465) * 1.1, (v - 0.268) * 2.4);
-          const eyeMask = Math.max(1.0 - smoothstep(0.02, 0.065, dEye1), 1.0 - smoothstep(0.02, 0.065, dEye2));
-          if (eyeMask > 0.001) {
-            // ดึงเปลือกตาบนลงมาปิดตากระพริบอย่างเป็นธรรมชาติ
-            y -= blinkAmt * 0.024 * eyeMask;
-            x += state.eyeLookX * eyeMask;
-            y += state.eyeLookY * eyeMask;
-          }
+      thumbLMesh.position.lerp(new THREE.Vector3(tLX, pLY, tLZ), Math.min(1, dt * 24));
+      thumbRMesh.position.lerp(new THREE.Vector3(tRX, pRY, tRZ), Math.min(1, dt * 24));
 
-          // --- โซนที่ 3: ลำตัวและอกหายใจ (v ช่วง 0.35 - 0.65) ---
-          const torsoWeight = smoothstep(0.32, 0.42, v) * (1.0 - smoothstep(0.58, 0.72, v));
-          if (torsoWeight > 0.001) {
-            y += state.breath * 0.008 * torsoWeight;
-            x += (u - 0.48) * state.breath * 0.008 * torsoWeight;
-          }
+      ps5Light.intensity = anyPress || stickMag > 0.2 ? 1.45 : 0.65;
+      actionBtnMeshes.forEach(b => {
+        const on = state.btns[b.idx];
+        b.mesh.material.color.setHex(on ? b.c : 0xe2e8f0);
+        b.mesh.position.y = on ? 0.048 : 0.056;
+      });
 
-          // --- โซนที่ 4: มือทั้งสองข้างและจอย PS5 (u ≈ 0.49, v ≈ 0.51) ---
-          const dCtrl = Math.hypot((u - 0.49) * 1.25, (v - 0.51) * 2.1);
-          const ctrlWeight = 1.0 - smoothstep(0.11, 0.23, dCtrl);
-          if (ctrlWeight > 0.001) {
-            const cx = 0.49 * 2.0 - 1.0;
-            const cy = 1.0 - 0.51 * 2.0;
-            const dx = x - cx;
-            const dy = y - cy;
-
-            const cAng = state.ctrlTilt * ctrlWeight;
-            const cosC = Math.cos(cAng);
-            const sinC = Math.sin(cAng);
-            const rx = dx * cosC - dy * sinC;
-            const ry = dx * sinC + dy * cosC;
-
-            // ยุบตัวเล็กน้อยเวลากดปุ่ม (Button Press Squish)
-            const squishX = 1.0 + state.ctrlPress * 0.03 * ctrlWeight;
-            const squishY = 1.0 - state.ctrlPress * 0.04 * ctrlWeight;
-
-            x = cx + rx * squishX + state.ctrlX * ctrlWeight;
-            y = cy + ry * squishY + state.ctrlY * ctrlWeight;
-          }
-
-          deformedPositions[ptr] = x;
-          deformedPositions[ptr + 1] = y;
-          ptr += 2;
-        }
-      }
-
-      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, deformedPositions, gl.DYNAMIC_DRAW);
-      gl.enableVertexAttribArray(aPosLoc);
-      gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
-    }
-
-    // ==================== MAIN RENDER LOOP ====================
-    let lastTime = performance.now();
-
-    function animate(now) {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-      const t = now / 1000;
-
-      pollGamepad(t);
-
-      if (state.liteMode && state.role === 'sender') {
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        requestAnimationFrame(animate);
-        return;
-      }
-
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-
-      if (texReady) {
-        updateMeshVertices(dt, t);
-
-        // รักษาสัดส่วนภาพให้พอดีจอโดยไม่ยืดเบี้ยว
-        const canvasAspect = W / H;
-        const imgAspect = imgW / imgH;
-        let sx = 0.96, sy = 0.96;
-        if (canvasAspect > imgAspect) {
-          sx = (imgAspect / canvasAspect) * 0.96;
-        } else {
-          sy = (canvasAspect / imgAspect) * 0.96;
-        }
-        gl.uniform2f(uScaleLoc, sx, sy);
-        gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
-      }
-
+      renderer.render(scene, camera);
       requestAnimationFrame(animate);
     }
     requestAnimationFrame(animate);
 
-    // ==================== UI CONTROLS ====================
     const btnDemo = document.getElementById('btn-demo');
     btnDemo.addEventListener('click', () => {
       state.demoMode = !state.demoMode;
       btnDemo.classList.toggle('active', state.demoMode);
-      if (!state.demoMode) {
-        state.lx = state.ly = state.rx = state.ry = 0;
-        state.btns.fill(false);
-      }
+      if (!state.demoMode) { state.lx = state.ly = state.rx = state.ry = 0; state.btns.fill(false); }
     });
-
+    document.getElementById('cam-angle').addEventListener('input', (e) => { state.camYaw = parseFloat(e.target.value); });
     const modal = document.getElementById('settings-modal');
     document.getElementById('btn-settings').addEventListener('click', () => modal.classList.toggle('open'));
     document.getElementById('btn-close-modal').addEventListener('click', () => modal.classList.remove('open'));
@@ -725,10 +592,7 @@
       state.roomId = document.getElementById('room-id').value.trim() || 'nosu123';
       initPeer();
     });
-
-    window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape') document.body.classList.toggle('show-ui');
-    });
+    window.addEventListener('keydown', (e) => { if (e.code === 'Escape') document.body.classList.toggle('show-ui'); });
   </script>
 </body>
 </html>
