@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Real Image Live2D Mesh Bongo - OBS Overlay</title>
+  <title>WebGL Live2D Mesh Avatar PS5 - OBS Overlay</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
@@ -22,12 +22,12 @@
       width: 100vw;
       height: 100vh;
     }
-    /* แผงควบคุมซ่อนอัตโนมัติ มุมขวาบน */
+    /* แผงควบคุมซ่อนอัตโนมัติ มุมขวาบน (เลื่อนเมาส์ไปชี้ หรือกด ESC) */
     #ui-trigger {
       position: fixed;
       top: 0;
       right: 0;
-      width: 280px;
+      width: 290px;
       height: 75px;
       z-index: 100;
       display: flex;
@@ -134,13 +134,17 @@
     <div id="hud-bar">
       <div class="status-dot" id="pad-dot"></div>
       <button class="btn secondary" id="btn-demo">🔄 Demo เล่นเกม</button>
+      <label class="btn secondary" style="cursor:pointer;">
+        🖼️ เปลี่ยนรูป
+        <input type="file" id="file-picker" accept="image/*" style="display:none;" />
+      </label>
       <button class="btn" id="btn-settings">⚙️ ตั้งค่า</button>
     </div>
   </div>
 
   <div id="settings-modal">
     <div class="modal-title">
-      <span>🎮 ตั้งค่า Real Image Live2D Mesh</span>
+      <span>🎮 WebGL Live2D Mesh (PS5 Reactive)</span>
       <span style="cursor:pointer" id="btn-close-modal">✕</span>
     </div>
     <div class="field">
@@ -166,11 +170,11 @@
     </div>
   </div>
 
-  <canvas id="canvas"></canvas>
+  <canvas id="glcanvas"></canvas>
 
   <script>
-    const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d');
+    const canvas = document.getElementById('glcanvas');
+    const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: true });
 
     let W = window.innerWidth;
     let H = window.innerHeight;
@@ -182,7 +186,7 @@
       dpr = Math.min(window.devicePixelRatio || 1, 2.5);
       canvas.width = W * dpr;
       canvas.height = H * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      gl.viewport(0, 0, canvas.width, canvas.height);
     }
     window.addEventListener('resize', resize);
     resize();
@@ -203,61 +207,147 @@
       l2: 0, r2: 0,
       btns: new Array(18).fill(false),
 
-      // พารามิเตอร์บิดเนื้อภาพจริง (Real Image Mesh Deformation)
+      // พารามิเตอร์ WebGL Mesh Deformation
       breath: 0,
+      headX: 0,
+      headY: 0,
       headTilt: 0,
-      headShiftX: 0,
-      headShiftY: 0,
-      hairSkew: 0,
+      hairSway: 0,
       hairVel: 0,
-      ctrlShiftX: 0,
-      ctrlShiftY: 0,
+      ctrlX: 0,
+      ctrlY: 0,
       ctrlTilt: 0,
-      ctrlScaleX: 1,
-      ctrlScaleY: 1,
-
-      blinkTimer: 2.7,
+      ctrlPress: 0,
+      blinkTimer: 2.6,
       blinkVal: 0,
-      doubleBlink: false
+      doubleBlink: false,
+      eyeLookX: 0,
+      eyeLookY: 0
     };
 
     document.getElementById('role-select').value = state.role;
     document.getElementById('room-id').value = state.roomId;
 
-    // ==================== โหลดภาพจริง & ลบตารางหมากรุกเทา-ขาว / พื้นหลังดำอัตโนมัติ ====================
-    const cleanCanvas = document.createElement('canvas');
-    const cleanCtx = cleanCanvas.getContext('2d');
-    let imgReady = false;
-    let imgW = 0;
-    let imgH = 0;
+    // ==================== WEBGL SHADERS & 44x44 DEFORMABLE MESH ====================
+    const vsSource = `
+      attribute vec2 a_pos;
+      attribute vec2 a_uv;
+      uniform vec2 u_scale;
+      varying vec2 v_uv;
+      void main() {
+        gl_Position = vec4(a_pos * u_scale, 0.0, 1.0);
+        v_uv = a_uv;
+      }
+    `;
 
-    function prepareCleanImage(img) {
+    const fsSource = `
+      precision mediump float;
+      uniform sampler2D u_tex;
+      varying vec2 v_uv;
+      void main() {
+        vec4 col = texture2D(u_tex, v_uv);
+        gl_FragColor = col;
+      }
+    `;
+
+    function compileShader(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    }
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
+    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const aPosLoc = gl.getAttribLocation(prog, 'a_pos');
+    const aUvLoc = gl.getAttribLocation(prog, 'a_uv');
+    const uScaleLoc = gl.getUniformLocation(prog, 'u_scale');
+
+    // สร้างตะแกรงจุดควบคุม 44 x 44 จุด (3,872 สามเหลี่ยม) เพื่อดัดภาพอย่างนุ่มนวลเหมือนยางยืด Live2D
+    const GRID_X = 44;
+    const GRID_Y = 44;
+    const numVerts = (GRID_X + 1) * (GRID_Y + 1);
+    const basePositions = new Float32Array(numVerts * 2);
+    const deformedPositions = new Float32Array(numVerts * 2);
+    const uvs = new Float32Array(numVerts * 2);
+
+    let ptr = 0;
+    for (let gy = 0; gy <= GRID_Y; gy++) {
+      const v = gy / GRID_Y;
+      for (let gx = 0; gx <= GRID_X; gx++) {
+        const u = gx / GRID_X;
+        // พิกัด WebGL (-1 ถึง 1, Y ชี้ขึ้น)
+        basePositions[ptr] = u * 2.0 - 1.0;
+        basePositions[ptr + 1] = 1.0 - v * 2.0;
+        uvs[ptr] = u;
+        uvs[ptr + 1] = v;
+        ptr += 2;
+      }
+    }
+
+    const indices = [];
+    for (let gy = 0; gy < GRID_Y; gy++) {
+      for (let gx = 0; gx < GRID_X; gx++) {
+        const i0 = gy * (GRID_X + 1) + gx;
+        const i1 = i0 + 1;
+        const i2 = i0 + (GRID_X + 1);
+        const i3 = i2 + 1;
+        indices.push(i0, i2, i1, i1, i2, i3);
+      }
+    }
+
+    const posBuf = gl.createBuffer();
+    const uvBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(aUvLoc);
+    gl.vertexAttribPointer(aUvLoc, 2, gl.FLOAT, false, 0, 0);
+
+    const idxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    // ==================== ลบพื้นหลังดำ & ตารางหมากรุกเทา-ขาว อัตโนมัติ ====================
+    let imgW = 925, imgH = 1024, texReady = false;
+
+    function uploadCleanedTexture(img) {
       imgW = img.naturalWidth || img.width;
       imgH = img.naturalHeight || img.height;
-      cleanCanvas.width = imgW;
-      cleanCanvas.height = imgH;
-      cleanCtx.drawImage(img, 0, 0);
+      const c = document.createElement('canvas');
+      c.width = imgW;
+      c.height = imgH;
+      const cx = c.getContext('2d');
+      cx.drawImage(img, 0, 0);
 
-      const imgData = cleanCtx.getImageData(0, 0, imgW, imgH);
-      const data = imgData.data;
+      const idata = cx.getImageData(0, 0, imgW, imgH);
+      const d = idata.data;
 
-      // ตรวจจับสีพื้นหลังรอบขอบภาพ (รองรับทั้งพื้นหลังดำสนิท และลายตารางหมากรุกเทา-ขาว)
-      const isBgPixel = (idx) => {
-        const a = data[idx + 3];
-        if (a < 20) return true;
-        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        // สีดำสนิท
-        if (r < 22 && g < 22 && b < 22) return true;
-        // สีขาวล้วน หรือ เทาอ่อนของตารางหมากรุก (R ≈ G ≈ B และสว่าง > 180)
-        const maxDiff = Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b));
-        if (maxDiff <= 10 && r >= 182) return true;
+      // ตรวจสอบพิกเซลพื้นหลัง (ดำสนิท, ขาว, หรือตารางหมากรุกสีเทาอ่อน)
+      const isBg = (i) => {
+        if (d[i + 3] < 20) return true;
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        if (r < 24 && g < 24 && b < 24) return true;
+        const diff = Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b));
+        if (diff <= 12 && r >= 180) return true;
         return false;
       };
 
-      // Flood-fill ลบเฉพาะพื้นหลังที่เชื่อมกับขอบภาพด้านนอก 4 ด้าน (ปกป้องถุงเท้าสีขาวและเสื้อด้านใน 100%)
       const visited = new Uint8Array(imgW * imgH);
       const stack = [];
-
       for (let x = 0; x < imgW; x++) {
         stack.push(x, (imgH - 1) * imgW + x);
       }
@@ -266,48 +356,60 @@
       }
 
       while (stack.length > 0) {
-        const pos = stack.pop();
-        if (visited[pos]) continue;
-        visited[pos] = 1;
-
-        const pIdx = pos * 4;
-        if (isBgPixel(pIdx)) {
-          data[pIdx + 3] = 0;
-          const px = pos % imgW;
-          const py = (pos - px) / imgW;
-          if (px > 0) stack.push(pos - 1);
-          if (px < imgW - 1) stack.push(pos + 1);
-          if (py > 0) stack.push(pos - imgW);
-          if (py < imgH - 1) stack.push(pos + imgW);
+        const p = stack.pop();
+        if (visited[p]) continue;
+        visited[p] = 1;
+        const idx = p * 4;
+        if (isBg(idx)) {
+          d[idx + 3] = 0;
+          const px = p % imgW;
+          const py = (p - px) / imgW;
+          if (px > 0) stack.push(p - 1);
+          if (px < imgW - 1) stack.push(p + 1);
+          if (py > 0) stack.push(p - imgW);
+          if (py < imgH - 1) stack.push(p + imgW);
         }
       }
 
-      // เก็บขอบ Anti-aliasing รอบเส้นขอบดำให้เนียนกริบไม่เป็นฟันปลา
-      for (let y = 1; y < imgH - 1; y++) {
-        for (let x = 1; x < imgW - 1; x++) {
-          const pos = y * imgW + x;
-          const pIdx = pos * 4;
-          if (data[pIdx + 3] > 0) {
-            const adjTransparent =
-              visited[pos - 1] && data[(pos - 1) * 4 + 3] === 0 ||
-              visited[pos + 1] && data[(pos + 1) * 4 + 3] === 0 ||
-              visited[pos - imgW] && data[(pos - imgW) * 4 + 3] === 0 ||
-              visited[pos + imgW] && data[(pos + imgW) * 4 + 3] === 0;
-            if (adjTransparent && isBgPixel(pIdx)) {
-              data[pIdx + 3] = 0;
+      // เก็บขอบ Feather นุ่มๆ รอบตัวละคร 2 ชั้น
+      for (let pass = 0; pass < 2; pass++) {
+        for (let y = 1; y < imgH - 1; y++) {
+          for (let x = 1; x < imgW - 1; x++) {
+            const p = y * imgW + x;
+            const idx = p * 4;
+            if (d[idx + 3] > 0) {
+              const nearEmpty =
+                d[(p - 1) * 4 + 3] === 0 || d[(p + 1) * 4 + 3] === 0 ||
+                d[(p - imgW) * 4 + 3] === 0 || d[(p + imgW) * 4 + 3] === 0;
+              if (nearEmpty && isBg(idx)) d[idx + 3] = 0;
             }
           }
         }
       }
 
-      cleanCtx.putImageData(imgData, 0, 0);
-      imgReady = true;
+      cx.putImageData(idata, 0, 0);
+
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      texReady = true;
     }
 
-    const srcImg = new Image();
-    srcImg.crossOrigin = 'anonymous';
-    srcImg.onload = () => prepareCleanImage(srcImg);
-    srcImg.src = params.get('img') || 'character.png';
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => uploadCleanedTexture(img);
+    img.src = params.get('img') || 'character.png';
+
+    document.getElementById('file-picker').addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        const im = new Image();
+        im.onload = () => uploadCleanedTexture(im);
+        im.src = ev.target.result;
+      };
+      r.readAsDataURL(f);
+    });
 
     // ==================== PEERJS DUAL-PC CONNECTION ====================
     let peer = null, activeConn = null, reconnectTimer = null;
@@ -327,7 +429,7 @@
       if (state.role === 'standalone' || !window.Peer) return;
 
       const cleanId = state.roomId.replace(/[^a-zA-Z0-9_-]/g, '') || 'nosu123';
-      const rxId = `real_mesh_ps5_${cleanId}_rx`;
+      const rxId = `webgl_mesh_ps5_${cleanId}_rx`;
 
       if (state.role === 'receiver') {
         peer = new Peer(rxId);
@@ -416,47 +518,49 @@
       }
     }
 
-    // ==================== UPDATE MESH PHYSICS ====================
-    function updatePhysics(dt, t) {
+    // ==================== SMOOTH MESH WEIGHTS & DEFORMATION ====================
+    const smoothstep = (edge0, edge1, x) => {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    };
+
+    function updateMeshVertices(dt, t) {
       const stickMag = Math.hypot(state.lx, state.ly) + Math.hypot(state.rx, state.ry);
       const anyPress = state.btns.some(Boolean) || state.l2 > 0.2 || state.r2 > 0.2;
 
-      // 1. จังหวะหายใจธรรมชาติ
+      // 1. ลมหายใจธรรมชาติ
       state.breath = Math.sin(t * 2.2);
 
-      // 2. การขยับศีรษะและเส้นผม (ตอบสนองทั้งตอนอยู่นิ่งและตอนโยกจอย)
-      const targetTilt = stickMag > 0.1 ? (state.lx * 0.045) : Math.sin(t * 1.15) * 0.018;
-      const targetHeadX = stickMag > 0.1 ? (state.lx * 9 + state.rx * 4) : Math.sin(t * 1.15) * 4;
-      const targetHeadY = stickMag > 0.1 ? (state.ly * 6 + (anyPress ? 4 : 0)) : Math.cos(t * 1.4) * 3;
+      // 2. เป้าหมายการขยับหัวและปอยผม
+      const tHeadX = stickMag > 0.1 ? (state.lx * 0.024 + state.rx * 0.012) : Math.sin(t * 1.15) * 0.008;
+      const tHeadY = stickMag > 0.1 ? (-state.ly * 0.018 - (anyPress ? 0.01 : 0)) : Math.cos(t * 1.4) * 0.006;
+      const tHeadTilt = stickMag > 0.1 ? (-state.lx * 0.045) : Math.sin(t * 1.15) * 0.018;
 
-      const prevHeadX = state.headShiftX;
-      state.headTilt += (targetTilt - state.headTilt) * Math.min(1, dt * 10);
-      state.headShiftX += (targetHeadX - state.headShiftX) * Math.min(1, dt * 10);
-      state.headShiftY += (targetHeadY - state.headShiftY) * Math.min(1, dt * 10);
+      const prevHX = state.headX;
+      state.headX += (tHeadX - state.headX) * Math.min(1, dt * 10);
+      state.headY += (tHeadY - state.headY) * Math.min(1, dt * 10);
+      state.headTilt += (tHeadTilt - state.headTilt) * Math.min(1, dt * 10);
 
-      // แรงเฉื่อยเส้นผมฟูด้านบน (Spring Physics)
-      const accel = (state.headShiftX - prevHeadX) / Math.max(0.001, dt);
-      state.hairVel += (-accel * 0.0005 - state.hairSkew * 35 - state.hairVel * 6) * dt;
-      state.hairSkew += state.hairVel * dt;
+      const accel = (state.headX - prevHX) / Math.max(0.001, dt);
+      state.hairVel += (-accel * 0.35 - state.hairSway * 36 - state.hairVel * 6) * dt;
+      state.hairSway += state.hairVel * dt;
 
-      // 3. การขยับและบิดเอียงของมือและจอย PS5 จริงในภาพ
-      const rumbleX = anyPress ? Math.sin(t * 55) * 2.2 : 0;
-      const rumbleY = anyPress ? Math.cos(t * 48) * 2.2 : 0;
+      // 3. การบิดเอียงมือและจอย PS5 ตามปุ่มกดและแกนอนาล็อก
+      const rumbleX = anyPress ? Math.sin(t * 58) * 0.004 : 0;
+      const rumbleY = anyPress ? Math.cos(t * 50) * 0.004 : 0;
 
-      const tCtrlX = state.lx * 13 + state.rx * 7 + rumbleX;
-      const tCtrlY = state.ly * 9 + state.ry * 5 + (anyPress ? 4 : 0) + rumbleY;
-      const tCtrlTilt = (state.lx - state.rx) * 0.055;
-      const tScaleX = 1 + (state.rx - state.lx) * 0.025;
-      const tScaleY = 1 + (anyPress ? -0.035 : 0) + state.ly * 0.02;
+      const tCtrlX = state.lx * 0.028 + state.rx * 0.018 + rumbleX;
+      const tCtrlY = -state.ly * 0.022 - state.ry * 0.012 - (anyPress ? 0.012 : 0) + rumbleY;
+      const tCtrlTilt = (state.rx - state.lx) * 0.075;
+      const tCtrlPress = anyPress ? 1 : 0;
 
       const cSm = Math.min(1, dt * 22);
-      state.ctrlShiftX += (tCtrlX - state.ctrlShiftX) * cSm;
-      state.ctrlShiftY += (tCtrlY - state.ctrlShiftY) * cSm;
+      state.ctrlX += (tCtrlX - state.ctrlX) * cSm;
+      state.ctrlY += (tCtrlY - state.ctrlY) * cSm;
       state.ctrlTilt += (tCtrlTilt - state.ctrlTilt) * cSm;
-      state.ctrlScaleX += (tScaleX - state.ctrlScaleX) * cSm;
-      state.ctrlScaleY += (tScaleY - state.ctrlScaleY) * cSm;
+      state.ctrlPress += (tCtrlPress - state.ctrlPress) * cSm;
 
-      // 4. จังหวะกระพริบตาด้วยพิกเซลจริงของภาพ
+      // 4. กระพริบตาและกลอกตาด้วยพิกเซลจริง
       state.blinkTimer -= dt;
       if (state.blinkTimer <= 0) {
         state.blinkVal += dt * 14;
@@ -467,126 +571,102 @@
             state.blinkTimer = 0.11;
           } else {
             state.doubleBlink = false;
-            state.blinkTimer = 2.3 + Math.random() * 3.5;
+            state.blinkTimer = 2.3 + Math.random() * 3.4;
           }
         }
       }
-    }
+      const blinkAmt = state.blinkVal > 0 ? Math.sin(state.blinkVal * Math.PI) : 0;
 
-    // ==================== RENDER REAL IMAGE MESH DEFORMATION ====================
-    // ใช้อัตราส่วนสัมพัทธ์ (0.0 - 1.0) จึงตรงเป๊ะทุกความละเอียดภาพ ไม่เพี้ยนแน่นอน
-    function renderDeformedCharacter() {
-      if (!imgReady) return;
+      state.eyeLookX += (state.lx * 0.0045 - state.eyeLookX) * Math.min(1, dt * 12);
+      state.eyeLookY += (-state.ly * 0.0035 - state.eyeLookY) * Math.min(1, dt * 12);
 
-      const w = imgW;
-      const h = imgH;
+      // 5. คำนวณตำแหน่งจุดตัดทุกจุดบนตะแกรง 44x44 (ไม่มีรอยแยกขาดเด็ดขาด)
+      let ptr = 0;
+      for (let gy = 0; gy <= GRID_Y; gy++) {
+        const v = gy / GRID_Y; // 0 = บนสุด, 1 = ล่างสุด
+        for (let gx = 0; gx <= GRID_X; gx++) {
+          const u = gx / GRID_X; // 0 = ซ้ายสุด, 1 = ขวาสุด
+          let x = basePositions[ptr];
+          let y = basePositions[ptr + 1];
 
-      // จุดแบ่งสัดส่วนร่างกายตามภาพต้นฉบับ
-      const neckY = h * 0.365;   // แนวคอ/ปกเสื้อ
-      const chestY = h * 0.43;   // ช่วงอกเหนือมือ
-      const handTopY = h * 0.42; // ขอบบนมือและจอย
-      const handBotY = h * 0.59; // ขอบล่างมือและจอย
+          // --- โซนที่ 1: ศีรษะและเส้นผมด้านบน (v < 0.36) ---
+          const headWeight = 1.0 - smoothstep(0.29, 0.39, v);
+          if (headWeight > 0.001) {
+            // จุดหมุนฐานคอ (u = 0.42, v = 0.36)
+            const px = 0.42 * 2.0 - 1.0;
+            const py = 1.0 - 0.36 * 2.0;
+            const dx = x - px;
+            const dy = y - py;
 
-      // 1. วาดฐานลำตัว เก้าอี้เกมมิ่ง เสื้อยืด และขา (พร้อมการขยับหายใจนุ่มๆ)
-      ctx.save();
-      const breathScaleY = 1 + state.breath * 0.008;
-      const breathScaleX = 1 - state.breath * 0.004;
-      ctx.translate(w * 0.5, h * 0.85);
-      ctx.scale(breathScaleX, breathScaleY);
-      ctx.translate(-w * 0.5, -h * 0.85);
+            const ang = state.headTilt * headWeight;
+            const cosA = Math.cos(ang);
+            const sinA = Math.sin(ang);
+            const rx = dx * cosA - dy * sinA;
+            const ry = dx * sinA + dy * cosA;
 
-      // วาดส่วนล่างตั้งแต่ช่วงคอลงไปจนสุดภาพ
-      ctx.drawImage(
-        cleanCanvas,
-        0, neckY - h * 0.02, w, h - (neckY - h * 0.02),
-        0, neckY - h * 0.02, w, h - (neckY - h * 0.02)
-      );
-      ctx.restore();
+            // ปอยผมด้านบน (v < 0.22) พลิ้วตามแรงเหวี่ยง
+            const hairTopWeight = 1.0 - smoothstep(0.08, 0.24, v);
+            const hairShift = state.hairSway * hairTopWeight;
 
-      // 2. วาดส่วนศีรษะและเส้นผมจากภาพจริง (ตัดโค้งตามแนวคอและพนักพิงด้านบน)
-      ctx.save();
-      const pivotX = w * 0.42; // จุดหมุนฐานคอในภาพ
-      const pivotY = neckY;
+            x = px + rx + state.headX * headWeight + hairShift;
+            y = py + ry + state.headY * headWeight;
+          }
 
-      ctx.translate(pivotX + state.headShiftX, pivotY + state.headShiftY + state.breath * 2.5);
-      ctx.rotate(state.headTilt);
-      // บิดแรงเฉื่อยเส้นผมเล็กน้อย (Skew Transform)
-      ctx.transform(1, 0, state.hairSkew, 1, 0, 0);
-      ctx.translate(-pivotX, -pivotY);
+          // --- โซนที่ 2: กระพริบตาและกลอกตาด้วยพิกเซลจริง (ไม่วาดทับ) ---
+          // ดวงตาซ้าย-ขวาในภาพต้นฉบับ (u ≈ 0.37 และ 0.465, v ≈ 0.262)
+          const dEye1 = Math.hypot((u - 0.37) * 1.1, (v - 0.258) * 2.4);
+          const dEye2 = Math.hypot((u - 0.465) * 1.1, (v - 0.268) * 2.4);
+          const eyeMask = Math.max(1.0 - smoothstep(0.02, 0.065, dEye1), 1.0 - smoothstep(0.02, 0.065, dEye2));
+          if (eyeMask > 0.001) {
+            // ดึงเปลือกตาบนลงมาปิดตากระพริบอย่างเป็นธรรมชาติ
+            y -= blinkAmt * 0.024 * eyeMask;
+            x += state.eyeLookX * eyeMask;
+            y += state.eyeLookY * eyeMask;
+          }
 
-      // Clip เฉพาะโซนศีรษะและผมด้านบนไม่ให้ทับเก้าอี้ด้านล่าง
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(w, 0);
-      ctx.lineTo(w, neckY - h * 0.03);
-      ctx.quadraticCurveTo(pivotX, neckY + h * 0.025, 0, neckY - h * 0.03);
-      ctx.closePath();
-      ctx.clip();
+          // --- โซนที่ 3: ลำตัวและอกหายใจ (v ช่วง 0.35 - 0.65) ---
+          const torsoWeight = smoothstep(0.32, 0.42, v) * (1.0 - smoothstep(0.58, 0.72, v));
+          if (torsoWeight > 0.001) {
+            y += state.breath * 0.008 * torsoWeight;
+            x += (u - 0.48) * state.breath * 0.008 * torsoWeight;
+          }
 
-      ctx.drawImage(cleanCanvas, 0, 0, w, neckY + h * 0.04, 0, 0, w, neckY + h * 0.04);
+          // --- โซนที่ 4: มือทั้งสองข้างและจอย PS5 (u ≈ 0.49, v ≈ 0.51) ---
+          const dCtrl = Math.hypot((u - 0.49) * 1.25, (v - 0.51) * 2.1);
+          const ctrlWeight = 1.0 - smoothstep(0.11, 0.23, dCtrl);
+          if (ctrlWeight > 0.001) {
+            const cx = 0.49 * 2.0 - 1.0;
+            const cy = 1.0 - 0.51 * 2.0;
+            const dx = x - cx;
+            const dy = y - cy;
 
-      // 3. กระพริบตาด้วยเทคนิค Real Pixel Eyelid Stretch (ดึงพิกเซลเปลือกตาจริงลงมาปิดตา)
-      if (state.blinkVal > 0.05) {
-        const blinkAmt = Math.sin(state.blinkVal * Math.PI); // 0 -> 1 -> 0 นุ่มนวล
-        // โซนดวงตาซ้ายและขวาในภาพต้นฉบับ (พิกัดสัดส่วนภาพ)
-        const eyeZones = [
-          { cx: w * 0.37, cy: h * 0.258, ew: w * 0.085, eh: h * 0.036, rot: 0.12 },
-          { cx: w * 0.465, cy: h * 0.268, ew: w * 0.082, eh: h * 0.036, rot: 0.16 }
-        ];
+            const cAng = state.ctrlTilt * ctrlWeight;
+            const cosC = Math.cos(cAng);
+            const sinC = Math.sin(cAng);
+            const rx = dx * cosC - dy * sinC;
+            const ry = dx * sinC + dy * cosC;
 
-        eyeZones.forEach(ez => {
-          ctx.save();
-          ctx.translate(ez.cx, ez.cy);
-          ctx.rotate(ez.rot);
+            // ยุบตัวเล็กน้อยเวลากดปุ่ม (Button Press Squish)
+            const squishX = 1.0 + state.ctrlPress * 0.03 * ctrlWeight;
+            const squishY = 1.0 - state.ctrlPress * 0.04 * ctrlWeight;
 
-          // ตัดขอบวงรีรอบดวงตาจริง
-          ctx.beginPath();
-          ctx.ellipse(0, 0, ez.ew * 0.5, ez.eh * 0.5, 0, 0, Math.PI * 2);
-          ctx.clip();
+            x = cx + rx * squishX + state.ctrlX * ctrlWeight;
+            y = cy + ry * squishY + state.ctrlY * ctrlWeight;
+          }
 
-          // ยืดพิกเซลช่วงเปลือกตาบนและขนตาของภาพจริงลงมาปิดดวงตา (สีผิวและเส้นขนตาแท้ 100%)
-          ctx.translate(0, -ez.eh * 0.5);
-          ctx.scale(1, 1 + blinkAmt * 2.2);
-          ctx.translate(0, ez.eh * 0.5);
-
-          ctx.rotate(-ez.rot);
-          ctx.translate(-ez.cx, -ez.cy);
-          ctx.drawImage(cleanCanvas, 0, 0);
-          ctx.restore();
-        });
+          deformedPositions[ptr] = x;
+          deformedPositions[ptr + 1] = y;
+          ptr += 2;
+        }
       }
 
-      ctx.restore();
-      ctx.restore();
-
-      // 4. วาดโซนมือและจอย PS5 จริงในภาพ (ขยับเอียง โยก และสั่นตามการกดปุ่ม/ควงอนาล็อก)
-      ctx.save();
-      const handCenterX = w * 0.49;
-      const handCenterY = h * 0.51;
-
-      // ระบายสีเสื้อยืดสีชมพูโอรสด้านหลังมือเล็กน้อย เพื่อไม่ให้เห็นรอยแหว่งเวลาจอยขยับ
-      ctx.fillStyle = '#E57D7D';
-      ctx.beginPath();
-      ctx.ellipse(handCenterX, handCenterY + h * 0.01, w * 0.13, h * 0.06, -0.05, 0, Math.PI * 2);
-      ctx.fill();
-
-      // ขยับและบิดperspective ของมือและจอยจริงตามอนาล็อก PS5
-      ctx.translate(handCenterX + state.ctrlShiftX, handCenterY + state.ctrlShiftY + state.breath * 2.5);
-      ctx.rotate(state.ctrlTilt);
-      ctx.scale(state.ctrlScaleX, state.ctrlScaleY);
-      ctx.translate(-handCenterX, -handCenterY);
-
-      // ตัดขอบโค้งมนเฉพาะส่วนมือทั้งสองข้างและตัวจอย PS5 ในภาพจริง
-      ctx.beginPath();
-      ctx.ellipse(handCenterX, handCenterY, w * 0.165, h * 0.088, -0.04, 0, Math.PI * 2);
-      ctx.clip();
-
-      ctx.drawImage(cleanCanvas, 0, 0);
-      ctx.restore();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, deformedPositions, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(aPosLoc);
+      gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, 0, 0);
     }
 
-    // ==================== MAIN LOOP ====================
+    // ==================== MAIN RENDER LOOP ====================
     let lastTime = performance.now();
 
     function animate(now) {
@@ -597,25 +677,29 @@
       pollGamepad(t);
 
       if (state.liteMode && state.role === 'sender') {
-        ctx.clearRect(0, 0, W, H);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
         requestAnimationFrame(animate);
         return;
       }
 
-      updatePhysics(dt, t);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
 
-      ctx.clearRect(0, 0, W, H);
+      if (texReady) {
+        updateMeshVertices(dt, t);
 
-      if (imgReady) {
-        const scale = Math.min(W / imgW, H / imgH) * 0.96;
-        ctx.save();
-        ctx.translate(W / 2, H / 2);
-        ctx.scale(scale, scale);
-        ctx.translate(-imgW / 2, -imgH / 2);
-
-        renderDeformedCharacter();
-
-        ctx.restore();
+        // รักษาสัดส่วนภาพให้พอดีจอโดยไม่ยืดเบี้ยว
+        const canvasAspect = W / H;
+        const imgAspect = imgW / imgH;
+        let sx = 0.96, sy = 0.96;
+        if (canvasAspect > imgAspect) {
+          sx = (imgAspect / canvasAspect) * 0.96;
+        } else {
+          sy = (canvasAspect / imgAspect) * 0.96;
+        }
+        gl.uniform2f(uScaleLoc, sx, sy);
+        gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
       }
 
       requestAnimationFrame(animate);
